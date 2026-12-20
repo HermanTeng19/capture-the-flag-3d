@@ -1,0 +1,32 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/arena/arena.tscn" id="1_arena"]
+[ext_resource type="Script" path="res://scripts/core/game_manager.gd" id="2_gm"]
+[ext_resource type="Script" path="res://scripts/core/camera_rig.gd" id="3_cam"]
+[ext_resource type="Script" path="res://scripts/combat/paint_splatter_pool.gd" id="4_splat"]
+[ext_resource type="Script" path="res://scripts/combat/projectile_pool.gd" id="5_proj"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="6_hud"]
+
+[node name="Main" type="Node3D"]
+
+[node name="ArenaBuilder" parent="." instance=ExtResource("1_arena")]
+
+[node name="PaintSplatterPool" type="Node3D" parent="."]
+script = ExtResource("4_splat")
+
+[node name="ProjectilePool" type="Node3D" parent="."]
+script = ExtResource("5_proj")
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("3_cam")
+
+[node name="BasesRoot" type="Node3D" parent="."]
+
+[node name="FlagsRoot" type="Node3D" parent="."]
+
+[node name="ActorsRoot" type="Node3D" parent="."]
+
+[node name="HUDController" parent="." instance=ExtResource("6_hud")]
+
+[node name="GameManager" type="Node" parent="."]
+script = ExtResource("2_gm")

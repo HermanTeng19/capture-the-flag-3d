@@ -1,0 +1,691 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/minimap.tscn" id="2_minimap"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_scoreboard"]
+bg_color = Color(0.055, 0.075, 0.11, 0.86)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+content_margin_left = 14.0
+content_margin_top = 7.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+shadow_color = Color(0, 0, 0, 0.35)
+shadow_size = 10
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_timer_pill"]
+bg_color = Color(0.02, 0.035, 0.06, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 3.0
+content_margin_right = 14.0
+content_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_ticker"]
+bg_color = Color(0.06, 0.08, 0.12, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 12.0
+content_margin_top = 5.0
+content_margin_right = 12.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+bg_color = Color(0.055, 0.075, 0.11, 0.84)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.15)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
+shadow_color = Color(0, 0, 0, 0.35)
+shadow_size = 8
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_respawn"]
+bg_color = Color(0.11, 0.035, 0.04, 0.9)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.96, 0.25, 0.18, 0.9)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+content_margin_left = 28.0
+content_margin_top = 16.0
+content_margin_right = 28.0
+content_margin_bottom = 16.0
+shadow_color = Color(0, 0, 0, 0.55)
+shadow_size = 16
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_endcard"]
+bg_color = Color(0.055, 0.075, 0.115, 0.95)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.22)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 40.0
+content_margin_top = 30.0
+content_margin_right = 40.0
+content_margin_bottom = 30.0
+shadow_color = Color(0, 0, 0, 0.6)
+shadow_size = 22
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_btn_normal"]
+bg_color = Color(0.08, 0.49, 0.98, 1)
+border_width_bottom = 3
+border_color = Color(0.04, 0.28, 0.64, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 10.0
+content_margin_right = 24.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_btn_hover"]
+bg_color = Color(0.13, 0.62, 1, 1)
+border_width_bottom = 3
+border_color = Color(0.06, 0.35, 0.78, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 10.0
+content_margin_right = 24.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_keybind_pill"]
+bg_color = Color(0.055, 0.075, 0.11, 0.84)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.15)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 10.0
+content_margin_top = 5.0
+content_margin_right = 10.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_mode_badge"]
+bg_color = Color(0.03, 0.12, 0.18, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.13, 0.83, 0.93, 0.55)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 7.0
+content_margin_top = 1.0
+content_margin_right = 7.0
+content_margin_bottom = 1.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_star_banner"]
+bg_color = Color(0.16, 0.11, 0.02, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.83, 0.12, 0.95)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+shadow_color = Color(1, 0.8, 0.15, 0.35)
+shadow_size = 10
+
+[node name="HUD" type="CanvasLayer"]
+layer = 10
+script = ExtResource("1_hud")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopCenter" type="VBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -210.0
+offset_top = 14.0
+offset_right = 210.0
+offset_bottom = 112.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Scoreboard" type="PanelContainer" parent="Root/TopCenter"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_scoreboard")
+
+[node name="HBox" type="HBoxContainer" parent="Root/TopCenter/Scoreboard"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="AzureStripe" type="ColorRect" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(5, 36)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.08, 0.49, 0.98, 1)
+
+[node name="AzureInfo" type="VBoxContainer" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(74, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = -2
+alignment = 1
+
+[node name="AzureName" type="Label" parent="Root/TopCenter/Scoreboard/HBox/AzureInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.38, 0.78, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "AZURE"
+
+[node name="AzureFlagBadge" type="Label" parent="Root/TopCenter/Scoreboard/HBox/AzureInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.87, 0.5, 1)
+theme_override_font_sizes/font_size = 10
+text = "HOME"
+
+[node name="AzureScore" type="Label" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(28, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 28
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TimerBox" type="PanelContainer" parent="Root/TopCenter/Scoreboard/HBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_timer_pill")
+
+[node name="TimerLabel" type="Label" parent="Root/TopCenter/Scoreboard/HBox/TimerBox"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "04:00"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CrimsonScore" type="Label" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(28, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 28
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CrimsonInfo" type="VBoxContainer" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(74, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = -2
+alignment = 1
+
+[node name="CrimsonName" type="Label" parent="Root/TopCenter/Scoreboard/HBox/CrimsonInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.42, 0.36, 1)
+theme_override_font_sizes/font_size = 12
+text = "CRIMSON"
+horizontal_alignment = 2
+
+[node name="CrimsonFlagBadge" type="Label" parent="Root/TopCenter/Scoreboard/HBox/CrimsonInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.87, 0.5, 1)
+theme_override_font_sizes/font_size = 10
+text = "HOME"
+horizontal_alignment = 2
+
+[node name="CrimsonStripe" type="ColorRect" parent="Root/TopCenter/Scoreboard/HBox"]
+custom_minimum_size = Vector2(5, 36)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.96, 0.25, 0.18, 1)
+
+[node name="EventTicker" type="PanelContainer" parent="Root/TopCenter"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_ticker")
+
+[node name="VBox" type="VBoxContainer" parent="Root/TopCenter/EventTicker"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 3
+
+[node name="TickerLabel" type="Label" parent="Root/TopCenter/EventTicker/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "EVENT"
+horizontal_alignment = 1
+
+[node name="TickerAccent" type="ColorRect" parent="Root/TopCenter/EventTicker/VBox"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.13, 0.83, 0.93, 1)
+
+[node name="TopRight" type="Control" parent="Root"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -272.0
+offset_top = 14.0
+offset_right = -14.0
+offset_bottom = 190.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="MinimapFrame" type="PanelContainer" parent="Root/TopRight"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="VBox" type="VBoxContainer" parent="Root/TopRight/MinimapFrame"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="Header" type="Label" parent="Root/TopRight/MinimapFrame/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.82, 0.9, 0.85)
+theme_override_font_sizes/font_size = 10
+text = "TACTICAL MAP"
+horizontal_alignment = 1
+
+[node name="MinimapView" parent="Root/TopRight/MinimapFrame/VBox" instance=ExtResource("2_minimap")]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="BottomLeft" type="VBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -222.0
+offset_right = 460.0
+offset_bottom = -14.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 2
+
+[node name="StarShieldBanner" type="PanelContainer" parent="Root/BottomLeft"]
+visible = false
+custom_minimum_size = Vector2(328, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_star_banner")
+
+[node name="VBox" type="VBoxContainer" parent="Root/BottomLeft/StarShieldBanner"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="StarLabel" type="Label" parent="Root/BottomLeft/StarShieldBanner/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.38, 1)
+theme_override_font_sizes/font_size = 13
+text = "★ STAR SHIELD  7.0s ★"
+horizontal_alignment = 1
+
+[node name="ProgressTrack" type="ColorRect" parent="Root/BottomLeft/StarShieldBanner/VBox"]
+custom_minimum_size = Vector2(0, 7)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.06, 0.04, 0.01, 0.88)
+
+[node name="ProgressFill" type="ColorRect" parent="Root/BottomLeft/StarShieldBanner/VBox/ProgressTrack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 0.83, 0.12, 1)
+
+[node name="StatusCard" type="PanelContainer" parent="Root/BottomLeft"]
+custom_minimum_size = Vector2(328, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="VBox" type="VBoxContainer" parent="Root/BottomLeft/StatusCard"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 7
+
+[node name="HpHeader" type="HBoxContainer" parent="Root/BottomLeft/StatusCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="HpLabel" type="Label" parent="Root/BottomLeft/StatusCard/VBox/HpHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.75, 0.82, 0.9, 0.9)
+theme_override_font_sizes/font_size = 11
+text = "ARMOR / HP"
+
+[node name="ControlModeBadge" type="PanelContainer" parent="Root/BottomLeft/StatusCard/VBox/HpHeader"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_mode_badge")
+
+[node name="ModeBadgeLabel" type="Label" parent="Root/BottomLeft/StatusCard/VBox/HpHeader/ControlModeBadge"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
+theme_override_font_sizes/font_size = 9
+text = "KB • AUTO-AIM"
+
+[node name="HpValue" type="Label" parent="Root/BottomLeft/StatusCard/VBox/HpHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 12
+text = "100 / 100"
+
+[node name="HpBarContainer" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.02, 0.03, 0.05, 0.9)
+
+[node name="LagFill" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox/HpBarContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.98, 0.98, 0.98, 0.9)
+
+[node name="HpFill" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox/HpBarContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.13, 0.77, 0.37, 1)
+
+[node name="BottomRow" type="HBoxContainer" parent="Root/BottomLeft/StatusCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="DashColumn" type="VBoxContainer" parent="Root/BottomLeft/StatusCard/VBox/BottomRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 3
+
+[node name="DashHeader" type="HBoxContainer" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="DashLabel" type="Label" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn/DashHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.75, 0.82, 0.9, 0.9)
+theme_override_font_sizes/font_size = 10
+text = "DASH"
+
+[node name="DashState" type="Label" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn/DashHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.91, 0.97, 1)
+theme_override_font_sizes/font_size = 10
+text = "READY"
+
+[node name="DashTrack" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn"]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.02, 0.03, 0.05, 0.9)
+
+[node name="DashFill" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn/DashTrack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.13, 0.83, 0.93, 1)
+
+[node name="AmmoColumn" type="VBoxContainer" parent="Root/BottomLeft/StatusCard/VBox/BottomRow"]
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = -2
+alignment = 1
+
+[node name="AmmoLabel" type="Label" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/AmmoColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.82, 0.9, 0.9)
+theme_override_font_sizes/font_size = 10
+text = "AMMO"
+horizontal_alignment = 2
+
+[node name="AmmoValue" type="Label" parent="Root/BottomLeft/StatusCard/VBox/BottomRow/AmmoColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "24 / 24"
+horizontal_alignment = 2
+
+[node name="KeybindPill" type="PanelContainer" parent="Root/BottomLeft"]
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_keybind_pill")
+
+[node name="KeybindVBox" type="VBoxContainer" parent="Root/BottomLeft/KeybindPill"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 1
+
+[node name="KeybindHint" type="Label" parent="Root/BottomLeft/KeybindPill/KeybindVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.98, 1, 0.94)
+theme_override_font_sizes/font_size = 11
+text = "WASD Move • ↑↓←→ Aim+Fire • J/Enter/LMB Fire • Q/E Turn"
+
+[node name="KeybindHint2" type="Label" parent="Root/BottomLeft/KeybindPill/KeybindVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.80, 0.88, 0.96, 0.88)
+theme_override_font_sizes/font_size = 10
+text = "Tab/L Auto-Aim • Shift/Space/K Dash • R/U Reload"
+
+[node name="RespawnBanner" type="PanelContainer" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -188.0
+offset_top = -54.0
+offset_right = 188.0
+offset_bottom = 54.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBox_respawn")
+
+[node name="VBox" type="VBoxContainer" parent="Root/RespawnBanner"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="TaggedTitle" type="Label" parent="Root/RespawnBanner/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.36, 0.3, 1)
+theme_override_font_sizes/font_size = 24
+text = "TAGGED OUT!"
+horizontal_alignment = 1
+
+[node name="RespawnTimeLabel" type="Label" parent="Root/RespawnBanner/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "RESPAWNING IN 3.0s"
+horizontal_alignment = 1
+
+[node name="ProgressTrack" type="ColorRect" parent="Root/RespawnBanner/VBox"]
+custom_minimum_size = Vector2(260, 6)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+color = Color(0.05, 0.02, 0.02, 0.85)
+
+[node name="ProgressFill" type="ColorRect" parent="Root/RespawnBanner/VBox/ProgressTrack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 0.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 0.42, 0.25, 1)
+
+[node name="MatchEndOverlay" type="ColorRect" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.035, 0.06, 0.62)
+
+[node name="EndCard" type="PanelContainer" parent="Root/MatchEndOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -210.0
+offset_top = -124.0
+offset_right = 210.0
+offset_bottom = 124.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_endcard")
+
+[node name="VBox" type="VBoxContainer" parent="Root/MatchEndOverlay/EndCard"]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="EndTitle" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
+theme_override_font_sizes/font_size = 42
+text = "VICTORY!"
+horizontal_alignment = 1
+
+[node name="EndAccent" type="ColorRect" parent="Root/MatchEndOverlay/EndCard/VBox"]
+custom_minimum_size = Vector2(140, 4)
+layout_mode = 2
+size_flags_horizontal = 4
+color = Color(0.08, 0.49, 0.98, 1)
+
+[node name="FinalScore" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "AZURE  3  —  1  CRIMSON"
+horizontal_alignment = 1
+
+[node name="PlayAgainButton" type="Button" parent="Root/MatchEndOverlay/EndCard/VBox"]
+custom_minimum_size = Vector2(190, 44)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 16
+theme_override_styles/normal = SubResource("StyleBox_btn_normal")
+theme_override_styles/hover = SubResource("StyleBox_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_btn_hover")
+text = "Play Again"

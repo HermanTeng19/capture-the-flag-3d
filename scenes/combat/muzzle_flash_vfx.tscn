@@ -1,0 +1,47 @@
+[gd_scene load_steps=5 format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_puff"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[sub_resource type="SphereMesh" id="SphereMesh_puff"]
+material = SubResource("StandardMaterial3D_puff")
+radius = 0.048
+height = 0.096
+radial_segments = 6
+rings = 4
+
+[sub_resource type="Curve" id="Curve_puff"]
+_data = [Vector2(0, 0.8), 0.0, 1.5, 0, 0, Vector2(0.5, 1.25), 0.0, 0.0, 0, 0, Vector2(1, 0), -2.2, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="SphereMesh" id="SphereMesh_flash"]
+radius = 0.14
+height = 0.28
+radial_segments = 10
+rings = 6
+
+[node name="MuzzleFlashVFX" type="Node3D"]
+
+[node name="AirPuff" type="CPUParticles3D" parent="."]
+layers = 2
+emitting = false
+amount = 6
+lifetime = 0.16
+one_shot = true
+explosiveness = 0.96
+local_coords = false
+mesh = SubResource("SphereMesh_puff")
+direction = Vector3(0, 0, -1)
+spread = 36.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 3.2
+initial_velocity_max = 6.2
+scale_amount_curve = SubResource("Curve_puff")
+color = Color(0.5, 0.92, 1, 0.88)
+
+[node name="FlashCore" type="MeshInstance3D" parent="."]
+layers = 2
+cast_shadow = 0
+mesh = SubResource("SphereMesh_flash")

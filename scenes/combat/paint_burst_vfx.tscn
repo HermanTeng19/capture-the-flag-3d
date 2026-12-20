@@ -1,0 +1,51 @@
+[gd_scene load_steps=5 format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_drop"]
+vertex_color_use_as_albedo = true
+roughness = 0.18
+emission_enabled = true
+emission = Color(1, 1, 1, 1)
+emission_energy_multiplier = 0.55
+
+[sub_resource type="SphereMesh" id="SphereMesh_drop"]
+material = SubResource("StandardMaterial3D_drop")
+radius = 0.07
+height = 0.14
+radial_segments = 6
+rings = 4
+
+[sub_resource type="Curve" id="Curve_scale"]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(0.75, 0.72), 0.0, 0.0, 0, 0, Vector2(1, 0), -2.4, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="SphereMesh" id="SphereMesh_core"]
+radius = 0.19
+height = 0.38
+radial_segments = 10
+rings = 6
+
+[node name="PaintBurstVFX" type="Node3D"]
+
+[node name="Droplets" type="CPUParticles3D" parent="."]
+layers = 2
+emitting = false
+amount = 12
+lifetime = 0.42
+one_shot = true
+explosiveness = 0.94
+local_coords = false
+mesh = SubResource("SphereMesh_drop")
+direction = Vector3(0, 1, 0)
+spread = 68.0
+gravity = Vector3(0, -14, 0)
+initial_velocity_min = 2.6
+initial_velocity_max = 5.8
+scale_amount_min = 0.7
+scale_amount_max = 1.4
+scale_amount_curve = SubResource("Curve_scale")
+color = Color(0.1, 0.64, 1, 1)
+
+[node name="SplashCore" type="MeshInstance3D" parent="."]
+layers = 2
+cast_shadow = 0
+mesh = SubResource("SphereMesh_core")

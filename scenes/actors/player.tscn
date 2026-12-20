@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/actors/character_base.tscn" id="1_base"]
+[ext_resource type="Script" path="res://scripts/actors/player_controller.gd" id="2_player"]
+
+[node name="Player" instance=ExtResource("1_base")]
+is_human = true
+
+[node name="PlayerController" type="Node" parent="."]
+script = ExtResource("2_player")

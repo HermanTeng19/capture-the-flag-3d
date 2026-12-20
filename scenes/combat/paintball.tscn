@@ -1,0 +1,38 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/paintball_projectile.gd" id="1_proj"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_ball"]
+radius = 0.09
+height = 0.18
+radial_segments = 12
+rings = 8
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_trail"]
+top_radius = 0.008
+bottom_radius = 0.072
+height = 0.92
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ball"]
+albedo_color = Color(0, 0.83, 1, 1)
+roughness = 0.14
+emission_enabled = true
+emission = Color(0.1, 0.64, 1, 1)
+emission_energy_multiplier = 2.1
+
+[node name="Paintball" type="Node3D"]
+script = ExtResource("1_proj")
+
+[node name="BallMesh" type="MeshInstance3D" parent="."]
+layers = 2
+cast_shadow = 0
+mesh = SubResource("SphereMesh_ball")
+surface_material_override/0 = SubResource("StandardMaterial3D_ball")
+
+[node name="TrailMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0.46)
+layers = 2
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_trail")
