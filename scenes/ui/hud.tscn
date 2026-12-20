@@ -1,7 +1,8 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1_hud"]
 [ext_resource type="PackedScene" path="res://scenes/ui/minimap.tscn" id="2_minimap"]
+[ext_resource type="PackedScene" path="res://scenes/ui/touch_controls.tscn" id="3_touch"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_scoreboard"]
 bg_color = Color(0.055, 0.075, 0.11, 0.86)
@@ -184,6 +185,24 @@ content_margin_right = 12.0
 content_margin_bottom = 6.0
 shadow_color = Color(1, 0.8, 0.15, 0.35)
 shadow_size = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_modal_card"]
+bg_color = Color(0.055, 0.075, 0.115, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.13, 0.83, 0.93, 0.72)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 30.0
+content_margin_top = 24.0
+content_margin_right = 30.0
+content_margin_bottom = 24.0
+shadow_color = Color(0, 0, 0, 0.55)
+shadow_size = 18
 
 [node name="HUD" type="CanvasLayer"]
 layer = 10
@@ -629,6 +648,10 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(1, 0.42, 0.25, 1)
 
+[node name="TouchControls" parent="Root" instance=ExtResource("3_touch")]
+visible = false
+layout_mode = 1
+
 [node name="MatchEndOverlay" type="ColorRect" parent="Root"]
 visible = false
 layout_mode = 1
@@ -680,12 +703,105 @@ text = "AZURE  3  —  1  CRIMSON"
 horizontal_alignment = 1
 
 [node name="PlayAgainButton" type="Button" parent="Root/MatchEndOverlay/EndCard/VBox"]
-custom_minimum_size = Vector2(190, 44)
+custom_minimum_size = Vector2(220, 52)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 17
 theme_override_styles/normal = SubResource("StyleBox_btn_normal")
 theme_override_styles/hover = SubResource("StyleBox_btn_hover")
 theme_override_styles/pressed = SubResource("StyleBox_btn_hover")
 text = "Play Again"
+
+[node name="RotateOverlay" type="ColorRect" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.03, 0.05, 0.09, 0.92)
+
+[node name="RotateCard" type="PanelContainer" parent="Root/RotateOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -170.0
+offset_top = -112.0
+offset_right = 170.0
+offset_bottom = 112.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_modal_card")
+
+[node name="VBox" type="VBoxContainer" parent="Root/RotateOverlay/RotateCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="RotateIcon" type="Label" parent="Root/RotateOverlay/RotateCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
+theme_override_font_sizes/font_size = 42
+text = "↻"
+horizontal_alignment = 1
+
+[node name="RotateTitle" type="Label" parent="Root/RotateOverlay/RotateCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "ROTATE TO LANDSCAPE"
+horizontal_alignment = 1
+
+[node name="RotateSub" type="Label" parent="Root/RotateOverlay/RotateCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.84, 0.94, 0.92)
+theme_override_font_sizes/font_size = 15
+text = "请横屏游玩"
+horizontal_alignment = 1
+
+[node name="ContinueButton" type="Button" parent="Root/RotateOverlay/RotateCard/VBox"]
+custom_minimum_size = Vector2(200, 46)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("StyleBox_btn_normal")
+theme_override_styles/hover = SubResource("StyleBox_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_btn_hover")
+text = "Continue Anyway"
+
+[node name="MobileStartOverlay" type="ColorRect" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.03, 0.05, 0.09, 0.72)
+
+[node name="StartButton" type="Button" parent="Root/MobileStartOverlay"]
+custom_minimum_size = Vector2(276, 68)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -138.0
+offset_top = -34.0
+offset_right = 138.0
+offset_bottom = 34.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBox_btn_normal")
+theme_override_styles/hover = SubResource("StyleBox_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_btn_hover")
+text = "TAP TO PLAY / 点击开始"

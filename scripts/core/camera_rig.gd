@@ -20,6 +20,7 @@ var _lookahead_current := Vector2.ZERO
 var _trauma := 0.0
 var _shake_time := 0.0
 var _rig_pos := Vector3.ZERO
+var _current_distance := CAMERA_DISTANCE
 var _base_offset := Vector3.ZERO
 
 
@@ -80,6 +81,24 @@ func _process(delta: float) -> void:
 	var desired := _compute_clamped_focus(focus_pos, _lookahead_current)
 	_rig_pos = _rig_pos.lerp(desired, 1.0 - exp(-FOLLOW_SMOOTH * delta))
 	global_position = _rig_pos
+
+	# Adapt camera distance gently to viewport aspect ratio (4:3 iPad <-> 16:9 <-> 20:9 phone)
+	var vp := get_viewport()
+	if vp != null:
+		var vp_size := vp.get_visible_rect().size
+		var aspect := vp_size.x / maxf(1.0, vp_size.y)
+		var target_dist := CAMERA_DISTANCE
+		if aspect <= 1.45:
+			target_dist = 31.8
+		elif aspect < 1.777:
+			target_dist = lerpf(31.8, CAMERA_DISTANCE, (aspect - 1.45) / (1.777 - 1.45))
+		elif aspect <= 2.0:
+			target_dist = lerpf(CAMERA_DISTANCE, 26.5, (aspect - 1.777) / (2.0 - 1.777))
+		else:
+			target_dist = 26.5
+		_current_distance = lerpf(_current_distance, target_dist, 1.0 - exp(-6.0 * delta))
+		var pitch_rad := deg_to_rad(GameConstants.CAMERA_PITCH_DEG)
+		_base_offset = Vector3(0.0, -sin(pitch_rad) * _current_distance, cos(pitch_rad) * _current_distance)
 
 	# Trauma-based smooth screen shake
 	_trauma = maxf(0.0, _trauma - SHAKE_DECAY * delta)

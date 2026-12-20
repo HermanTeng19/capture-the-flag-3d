@@ -72,6 +72,7 @@ const AI_LEAD_WEIGHT := 0.65
 # so paint splatters never bleed through the backside of thin bunkers/props.
 # ---------------------------------------------------------------------------
 const MAX_SPLATTERS := 400
+const MAX_SPLATTERS_MOBILE := 160
 const SPLATTER_PROJECTION_DEPTH := 0.35
 const SPLATTER_MIN_DIAMETER := 0.75
 const SPLATTER_MAX_DIAMETER := 1.35
@@ -152,6 +153,20 @@ const SPAWN_Z_OFFSETS: PackedFloat32Array = [-4.5, -1.5, 1.5, 4.5]
 
 func get_opposite_team(team: int) -> int:
 	return Team.CRIMSON if team == Team.AZURE else Team.AZURE
+
+
+func is_mobile_platform() -> bool:
+	return (
+		OS.has_feature("mobile")
+		or OS.has_feature("android")
+		or OS.has_feature("ios")
+		or OS.has_feature("web_android")
+		or OS.has_feature("web_ios")
+	)
+
+
+func is_touch_preview_requested() -> bool:
+	return "--touch-preview" in OS.get_cmdline_user_args()
 
 
 func get_team_name(team: int) -> String:

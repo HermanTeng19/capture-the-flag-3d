@@ -158,6 +158,9 @@ func _run_all() -> void:
 	# 8. Difficulty balance & reward pickups (10s enemy respawn, Health Bottles, Super Star Shield)
 	await _test_difficulty_and_rewards(game_manager, azure_bots, crimson_bots, human_player, hud_controller)
 
+	# 9. Mobile touch controls, hybrid input safety & responsive HUD layout
+	await _test_mobile_touch_and_hud(game_manager, human_player, hud_controller)
+
 	main.queue_free()
 	await _step_frames(2, 1)
 	_finish()
@@ -710,6 +713,114 @@ func _test_difficulty_and_rewards(
 	var hp_after_expiry: float = float(human_player.get("hp"))
 	_assert(not inv_after and hp_after_expiry < 90.0, "After Star Shield expires, invincibility ends and damage resumes (hp %.1f -> %.1f)" % [hp_during_shield, hp_after_expiry])
 	_assert(star_banner == null or not star_banner.visible, "HUD StarShieldBanner hides after Star Shield expires")
+
+
+func _test_mobile_touch_and_hud(game_manager: Node, human_player: Node3D, hud_controller: Node) -> void:
+	game_manager.call("restart_match")
+	await _step_frames(6, 2)
+	var pc := human_player.get_node_or_null("PlayerController")
+	if not _assert(pc != null, "PlayerController available for mobile touch tests"):
+		return
+
+	var keybind_pill := hud_controller.get_node_or_null("Root/BottomLeft/KeybindPill") as Control
+	var touch_controls := hud_controller.get_node_or_null("Root/TouchControls") as Control
+	var bottom_left := hud_controller.get_node_or_null("Root/BottomLeft") as Control
+	var rotate_overlay := hud_controller.get_node_or_null("Root/RotateOverlay") as Control
+	if not _assert(touch_controls != null and bottom_left != null and rotate_overlay != null, "HUD contains TouchControls, BottomLeft, and RotateOverlay nodes"):
+		return
+
+	# 1. Enter touch mode via synthetic InputEventScreenTouch
+	var touch_ev := InputEventScreenTouch.new()
+	touch_ev.index = 0
+	touch_ev.pressed = true
+	touch_ev.position = Vector2(180.0, 260.0)
+	pc.call("_input", touch_ev)
+	await _step_frames(3, 3)
+
+	var in_touch: bool = bool(pc.call("is_touch_mode"))
+	var pill_hidden := keybind_pill == null or not keybind_pill.visible
+	var touch_shown := touch_controls.visible
+	var moved_to_top_left := bottom_left.global_position.y < 150.0
+	_assert(in_touch, "InputEventScreenTouch enters TOUCH mode")
+	_assert(pill_hidden and touch_shown, "TOUCH mode hides KeybindPill and shows TouchControls (pill_vis=%s, touch_vis=%s)" % [str(not pill_hidden), str(touch_shown)])
+	_assert(moved_to_top_left, "TOUCH mode moves BottomLeft status card to Top-Left (y=%.1f)" % bottom_left.global_position.y)
+
+	# 2. Virtual movement, manual aim+fire, quick-fire, dash, reload, auto-aim toggle
+	var pos_before: Vector3 = human_player.global_position
+	pc.call("set_touch_move_vector", Vector2(0.0, -1.0))
+	await _step_frames(10, 2)
+	pc.call("set_touch_move_vector", Vector2.ZERO)
+	var moved_z: float = pos_before.z - human_player.global_position.z
+	_assert(moved_z > 0.3, "set_touch_move_vector moves player smoothly (delta_z=%.2fm)" % moved_z)
+
+	var ammo_before_aim: int = int(_get_prop_or(human_player, "ammo", -1))
+	pc.call("set_touch_aim_vector", Vector2(1.0, 0.0), true)
+	await _step_frames(10, 2)
+	var aim_vec: Vector3 = human_player.call("get_aim_direction")
+	var ammo_after_aim: int = int(_get_prop_or(human_player, "ammo", -1))
+	pc.call("set_touch_aim_vector", Vector2.ZERO, false)
+	_assert(aim_vec.x > 0.9 and ammo_after_aim < ammo_before_aim, "set_touch_aim_vector aims +X and auto-fires (aim=%.2f, ammo %d->%d)" % [aim_vec.x, ammo_before_aim, ammo_after_aim])
+
+	# Wait fire interval then test quick-fire
+	await _step_frames(10, 1)
+	var ammo_before_qf: int = int(_get_prop_or(human_player, "ammo", -1))
+	pc.call("set_touch_quick_fire", true)
+	await _step_frames(10, 2)
+	var ammo_after_qf: int = int(_get_prop_or(human_player, "ammo", -1))
+	pc.call("set_touch_quick_fire", false)
+	_assert(ammo_after_qf < ammo_before_qf, "set_touch_quick_fire fires with Smart Auto-Aim (ammo %d->%d)" % [ammo_before_qf, ammo_after_qf])
+
+	# Dash & reload & auto-aim toggle
+	pc.call("trigger_touch_dash")
+	await _step_frames(2, 1)
+	var dash_cd: float = float(_get_prop_or(human_player, "dash_cooldown_remaining", 0.0))
+	_assert(dash_cd > 0.5, "trigger_touch_dash triggers dash cooldown (cd=%.2fs)" % dash_cd)
+
+	pc.call("trigger_touch_reload")
+	await _step_frames(2, 1)
+	var reloading: bool = bool(_get_prop_or(human_player, "is_reloading", false))
+	_assert(reloading, "trigger_touch_reload starts reloading")
+
+	var auto_before: bool = bool(pc.call("is_auto_aim_enabled"))
+	pc.call("toggle_touch_auto_aim")
+	var auto_after: bool = bool(pc.call("is_auto_aim_enabled"))
+	_assert(auto_after != auto_before, "toggle_touch_auto_aim flips auto-aim (%s -> %s)" % [str(auto_before), str(auto_after)])
+
+	# 3. Emulated mouse events must NOT exit TOUCH mode; real mouse switches cleanly back
+	var emu_motion := InputEventMouseMotion.new()
+	emu_motion.device = InputEvent.DEVICE_ID_EMULATION
+	emu_motion.relative = Vector2(24.0, 18.0)
+	emu_motion.position = Vector2(500.0, 300.0)
+	pc.call("_input", emu_motion)
+	await _step_frames(2, 1)
+	_assert(bool(pc.call("is_touch_mode")), "Emulated mouse event (DEVICE_ID_EMULATION) does NOT exit TOUCH mode")
+
+	# Real physical keyboard key (matching physical_keycode bindings) exits TOUCH mode back to KEYBOARD
+	var real_key := InputEventKey.new()
+	real_key.pressed = true
+	real_key.echo = false
+	real_key.keycode = KEY_Q
+	real_key.physical_keycode = KEY_Q
+	pc.call("_input", real_key)
+	await _step_frames(2, 2)
+	_assert(not bool(pc.call("is_touch_mode")) and str(pc.call("get_control_mode_name")) == "KEYBOARD", "Real keyboard key exits TOUCH mode back to KEYBOARD cleanly (mode=%s)" % str(pc.call("get_control_mode_name")))
+
+	# 4. Portrait viewport aspect ratio shows RotateOverlay in touch mode
+	pc.call("set_touch_mode", true)
+	var orig_size: Vector2i = root.size
+	root.size = Vector2i(390, 844)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 3)
+	var rot_vis_portrait := rotate_overlay.visible
+	root.size = Vector2i(844, 390)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 2)
+	var rot_vis_landscape := rotate_overlay.visible
+	root.size = orig_size
+	_assert(rot_vis_portrait, "Portrait viewport ratio shows RotateOverlay in TOUCH mode")
+	_assert(not rot_vis_landscape, "Landscape viewport hides RotateOverlay again")
 
 
 func _finish() -> void:

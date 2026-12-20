@@ -7,6 +7,7 @@ extends CanvasLayer
 
 var _game_manager: Node = null
 var _player_unit: Node = null
+var _player_controller: Node = null
 
 var _health_ratio: float = 1.0
 var _lag_health_ratio: float = 1.0
@@ -20,8 +21,20 @@ var _star_shield_active: bool = false
 var _star_shield_remaining: float = 0.0
 var _star_shield_max: float = 7.0
 var _star_banner_style: StyleBoxFlat = null
+var _is_touch_mode: bool = false
+var _is_keyboard_mode: bool = true
+var _auto_aim_enabled: bool = true
+var _rotate_dismissed: bool = false
+var _mobile_start_pending: bool = false
 
 # Tracked UI nodes
+@onready var _top_center: VBoxContainer = $Root/TopCenter
+@onready var _top_right: Control = $Root/TopRight
+@onready var _bottom_left: VBoxContainer = $Root/BottomLeft
+@onready var _status_card: PanelContainer = $Root/BottomLeft/StatusCard
+@onready var _keybind_pill: PanelContainer = $Root/BottomLeft/KeybindPill
+@onready var _touch_controls: TouchControls = $Root/TouchControls
+
 @onready var _azure_score_label: Label = $Root/TopCenter/Scoreboard/HBox/AzureScore
 @onready var _crimson_score_label: Label = $Root/TopCenter/Scoreboard/HBox/CrimsonScore
 @onready var _timer_label: Label = $Root/TopCenter/Scoreboard/HBox/TimerBox/TimerLabel
@@ -57,6 +70,11 @@ var _star_banner_style: StyleBoxFlat = null
 @onready var _match_end_accent: ColorRect = $Root/MatchEndOverlay/EndCard/VBox/EndAccent
 @onready var _play_again_btn: Button = $Root/MatchEndOverlay/EndCard/VBox/PlayAgainButton
 
+@onready var _rotate_overlay: Control = $Root/RotateOverlay
+@onready var _rotate_continue_btn: Button = $Root/RotateOverlay/RotateCard/VBox/ContinueButton
+@onready var _mobile_start_overlay: Control = $Root/MobileStartOverlay
+@onready var _mobile_start_btn: Button = $Root/MobileStartOverlay/StartButton
+
 var _connected_signals: Array[Dictionary] = []
 
 
@@ -65,6 +83,19 @@ func _ready() -> void:
 	_event_ticker.modulate.a = 0.0
 	_respawn_banner.visible = false
 	_match_end_overlay.visible = false
+	if _rotate_overlay != null:
+		_rotate_overlay.visible = false
+	if _touch_controls != null:
+		_touch_controls.visible = false
+
+	_mobile_start_pending = (
+		OS.has_feature("web")
+		and GameConstants.is_mobile_platform()
+		and not GameConstants.is_touch_preview_requested()
+	)
+	if _mobile_start_overlay != null:
+		_mobile_start_overlay.visible = _mobile_start_pending
+
 	if _star_shield_banner != null:
 		_star_shield_banner.visible = false
 		var sb := _star_shield_banner.get_theme_stylebox("panel") as StyleBoxFlat
@@ -81,6 +112,21 @@ func _ready() -> void:
 
 	if _play_again_btn != null and not _play_again_btn.pressed.is_connected(_on_play_again_pressed):
 		_play_again_btn.pressed.connect(_on_play_again_pressed)
+	if _rotate_continue_btn != null and not _rotate_continue_btn.pressed.is_connected(_on_rotate_continue_pressed):
+		_rotate_continue_btn.pressed.connect(_on_rotate_continue_pressed)
+	if _mobile_start_btn != null and not _mobile_start_btn.pressed.is_connected(_on_mobile_start_pressed):
+		_mobile_start_btn.pressed.connect(_on_mobile_start_pressed)
+
+	var vp := get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_apply_responsive_layout):
+		vp.size_changed.connect(_apply_responsive_layout)
+
+	_is_touch_mode = (
+		GameConstants.is_touch_preview_requested()
+		or GameConstants.is_mobile_platform()
+		or DisplayServer.is_touchscreen_available()
+	)
+	_apply_responsive_layout()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -133,15 +179,19 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 		_connect_defensive(_player_unit, &"dash_cooldown_changed", _on_dash_cooldown_changed)
 		_connect_defensive(_player_unit, &"star_shield_updated", _on_star_shield_updated)
 		var pc: Node = _player_unit.get_node_or_null("PlayerController")
+		_player_controller = pc
 		if is_instance_valid(pc):
 			_connect_defensive(pc, &"control_mode_changed", _on_control_mode_changed)
-			var is_kb := true
-			var auto_aim := true
+			_connect_defensive(pc, &"touch_mode_changed", _on_touch_mode_changed)
 			if pc.has_method("is_keyboard_mode"):
-				is_kb = bool(pc.call("is_keyboard_mode"))
+				_is_keyboard_mode = bool(pc.call("is_keyboard_mode"))
 			if pc.has_method("is_auto_aim_enabled"):
-				auto_aim = bool(pc.call("is_auto_aim_enabled"))
-			update_control_mode(is_kb, auto_aim)
+				_auto_aim_enabled = bool(pc.call("is_auto_aim_enabled"))
+			if pc.has_method("is_touch_mode"):
+				_is_touch_mode = bool(pc.call("is_touch_mode"))
+			update_control_mode(_is_keyboard_mode, _auto_aim_enabled)
+		if _touch_controls != null:
+			_touch_controls.bind_player(pc, _player_unit)
 
 	# Initial reset of HUD values
 	_azure_score_label.text = "0"
@@ -152,6 +202,7 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 	_lag_health_ratio = 1.0
 	_update_ammo_display(GameConstants.MAX_AMMO, GameConstants.MAX_AMMO, false)
 	_update_dash_display(1.0)
+	_apply_responsive_layout()
 
 
 func _process(delta: float) -> void:
@@ -280,6 +331,7 @@ func _on_match_ended(winner_team: int, azure_score: int, crimson_score: int) -> 
 	_match_end_overlay.modulate.a = 0.0
 	var tw := create_tween()
 	tw.tween_property(_match_end_overlay, "modulate:a", 1.0, 0.28)
+	_update_touch_controls_enabled()
 
 
 func _on_health_changed(hp: float, max_hp: float) -> void:
@@ -314,14 +366,41 @@ func _on_star_shield_updated(active: bool, remaining_sec: float) -> void:
 
 
 func _on_control_mode_changed(is_keyboard: bool, auto_aim_enabled: bool) -> void:
+	_is_keyboard_mode = is_keyboard
+	_auto_aim_enabled = auto_aim_enabled
 	update_control_mode(is_keyboard, auto_aim_enabled)
 
 
+func _on_touch_mode_changed(is_touch: bool) -> void:
+	_is_touch_mode = is_touch
+	update_control_mode(_is_keyboard_mode, _auto_aim_enabled)
+	_apply_responsive_layout()
+
+
 func update_control_mode(is_keyboard: bool, auto_aim_enabled: bool) -> void:
+	_is_keyboard_mode = is_keyboard
+	_auto_aim_enabled = auto_aim_enabled
 	if _control_mode_label == null or _control_mode_badge == null:
 		return
 	var style := _control_mode_badge.get_theme_stylebox("panel") as StyleBoxFlat
-	if not is_keyboard:
+	if _is_touch_mode:
+		if auto_aim_enabled:
+			_control_mode_label.text = "TOUCH • AUTO"
+			_control_mode_label.add_theme_color_override("font_color", Color("#22D3EE"))
+			if style != null:
+				style = style.duplicate() as StyleBoxFlat
+				style.bg_color = Color(0.03, 0.12, 0.18, 0.90)
+				style.border_color = Color(0.13, 0.83, 0.93, 0.55)
+				_control_mode_badge.add_theme_stylebox_override("panel", style)
+		else:
+			_control_mode_label.text = "TOUCH • MAN"
+			_control_mode_label.add_theme_color_override("font_color", Color("#FBBF24"))
+			if style != null:
+				style = style.duplicate() as StyleBoxFlat
+				style.bg_color = Color(0.16, 0.11, 0.03, 0.90)
+				style.border_color = Color(0.98, 0.75, 0.14, 0.55)
+				_control_mode_badge.add_theme_stylebox_override("panel", style)
+	elif not is_keyboard:
 		_control_mode_label.text = "MOUSE"
 		_control_mode_label.add_theme_color_override("font_color", Color("#CBD5E1"))
 		if style != null:
@@ -345,6 +424,157 @@ func update_control_mode(is_keyboard: bool, auto_aim_enabled: bool) -> void:
 			style.bg_color = Color(0.16, 0.11, 0.03, 0.90)
 			style.border_color = Color(0.98, 0.75, 0.14, 0.55)
 			_control_mode_badge.add_theme_stylebox_override("panel", style)
+
+
+func _on_rotate_continue_pressed() -> void:
+	AudioManager.play_ui_click()
+	_rotate_dismissed = true
+	if _rotate_overlay != null:
+		_rotate_overlay.visible = false
+	_update_touch_controls_enabled()
+
+
+func _on_mobile_start_pressed() -> void:
+	AudioManager.play_ui_click()
+	_mobile_start_pending = false
+	if _mobile_start_overlay != null:
+		_mobile_start_overlay.visible = false
+	if OS.has_feature("web") and not OS.has_feature("web_ios"):
+		JavaScriptBridge.eval("try { const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) { el.requestFullscreen().catch(() => {}); } } catch(e) {}")
+	_update_touch_controls_enabled()
+
+
+func _get_safe_insets_vp() -> Vector4:
+	# Returns Vector4(left, top, right, bottom) in viewport coordinates safely clamped
+	var vp := get_viewport()
+	if vp == null:
+		return Vector4.ZERO
+	var vp_size := vp.get_visible_rect().size
+	var win_size := Vector2(DisplayServer.window_get_size())
+	if win_size.x <= 1.0 or win_size.y <= 1.0:
+		return Vector4.ZERO
+	var safe := DisplayServer.get_display_safe_area()
+	if safe.size.x <= 0 or safe.size.y <= 0:
+		return Vector4.ZERO
+	var sx := vp_size.x / win_size.x
+	var sy := vp_size.y / win_size.y
+	var win_pos := Vector2(DisplayServer.window_get_position())
+	var left := clampf((safe.position.x - win_pos.x) * sx, 0.0, 56.0)
+	var top := clampf((safe.position.y - win_pos.y) * sy, 0.0, 44.0)
+	var right := clampf((win_pos.x + win_size.x - safe.end.x) * sx, 0.0, 56.0)
+	var bottom := clampf((win_pos.y + win_size.y - safe.end.y) * sy, 0.0, 36.0)
+	return Vector4(left, top, right, bottom)
+
+
+func _apply_responsive_layout() -> void:
+	var vp := get_viewport()
+	var vp_size := vp.get_visible_rect().size if vp != null else Vector2(1600, 900)
+	var insets := _get_safe_insets_vp()
+	var safe_l := insets.x
+	var safe_t := insets.y
+	var safe_r := insets.z
+	var safe_b := insets.w
+
+	# Rotate prompt (touch mode + portrait only)
+	var is_portrait := vp_size.x < vp_size.y * 1.05
+	if _rotate_overlay != null:
+		_rotate_overlay.visible = _is_touch_mode and is_portrait and not _rotate_dismissed
+	if not is_portrait:
+		_rotate_dismissed = false
+
+	if not _is_touch_mode:
+		# Desktop layout — preserved 100% verbatim
+		if _touch_controls != null:
+			_touch_controls.visible = false
+		if _keybind_pill != null:
+			_keybind_pill.visible = true
+		if _top_center != null:
+			_top_center.pivot_offset = Vector2(210.0, 0.0)
+			_top_center.scale = Vector2.ONE
+			_top_center.offset_left = -210.0
+			_top_center.offset_top = 14.0
+			_top_center.offset_right = 210.0
+			_top_center.offset_bottom = 112.0
+		if _top_right != null:
+			_top_right.pivot_offset = Vector2(258.0, 0.0)
+			_top_right.scale = Vector2.ONE
+			_top_right.offset_left = -272.0
+			_top_right.offset_top = 14.0
+			_top_right.offset_right = -14.0
+			_top_right.offset_bottom = 190.0
+		if _bottom_left != null:
+			_bottom_left.pivot_offset = Vector2.ZERO
+			_bottom_left.scale = Vector2.ONE
+			_bottom_left.anchor_top = 1.0
+			_bottom_left.anchor_bottom = 1.0
+			_bottom_left.offset_left = 16.0
+			_bottom_left.offset_top = -222.0
+			_bottom_left.offset_right = 460.0
+			_bottom_left.offset_bottom = -14.0
+			_bottom_left.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_bottom_left.alignment = BoxContainer.ALIGNMENT_END
+			if _star_shield_banner != null and _status_card != null:
+				_bottom_left.move_child(_star_shield_banner, 0)
+		_update_touch_controls_enabled()
+		return
+
+	# Touch mode — responsive Phone (< 1050px) vs Tablet/iPad (>= 1050px)
+	var is_phone := vp_size.x < 1050.0
+	if _touch_controls != null:
+		_touch_controls.visible = true
+		_touch_controls.set_safe_margins(safe_l, safe_t, safe_r, safe_b)
+	if _keybind_pill != null:
+		_keybind_pill.visible = false
+
+	# Move StatusCard (+ StarShieldBanner below it) cleanly to Top-Left
+	if _bottom_left != null:
+		var bl_scale := 0.66 if is_phone else 0.84
+		_bottom_left.pivot_offset = Vector2.ZERO
+		_bottom_left.scale = Vector2(bl_scale, bl_scale)
+		_bottom_left.anchor_top = 0.0
+		_bottom_left.anchor_bottom = 0.0
+		_bottom_left.offset_left = safe_l + (8.0 if is_phone else 14.0)
+		_bottom_left.offset_top = safe_t + (6.0 if is_phone else 14.0)
+		_bottom_left.offset_right = _bottom_left.offset_left + 340.0
+		_bottom_left.offset_bottom = _bottom_left.offset_top + 220.0
+		_bottom_left.grow_vertical = Control.GROW_DIRECTION_END
+		_bottom_left.alignment = BoxContainer.ALIGNMENT_BEGIN
+		if _star_shield_banner != null and _status_card != null:
+			_bottom_left.move_child(_status_card, 0)
+
+	# Top-Center Scoreboard scaled neatly for phone width
+	if _top_center != null:
+		var tc_scale := 0.76 if is_phone else 0.96
+		_top_center.pivot_offset = Vector2(210.0, 0.0)
+		_top_center.scale = Vector2(tc_scale, tc_scale)
+		_top_center.offset_left = -210.0
+		_top_center.offset_top = safe_t + (6.0 if is_phone else 14.0)
+		_top_center.offset_right = 210.0
+		_top_center.offset_bottom = _top_center.offset_top + 98.0
+
+	# Top-Right Minimap Frame scaled neatly to avoid any overlap
+	if _top_right != null:
+		var tr_scale := 0.72 if is_phone else 0.88
+		_top_right.pivot_offset = Vector2(258.0, 0.0)
+		_top_right.scale = Vector2(tr_scale, tr_scale)
+		var margin_r := safe_r + (8.0 if is_phone else 14.0)
+		_top_right.offset_right = -margin_r
+		_top_right.offset_left = -margin_r - 258.0
+		_top_right.offset_top = safe_t + (6.0 if is_phone else 14.0)
+		_top_right.offset_bottom = _top_right.offset_top + 176.0
+
+	_update_touch_controls_enabled()
+
+
+func _update_touch_controls_enabled() -> void:
+	if _touch_controls == null:
+		return
+	var blocked := (
+		_match_ended
+		or (_rotate_overlay != null and _rotate_overlay.visible)
+		or (_mobile_start_overlay != null and _mobile_start_overlay.visible)
+	)
+	_touch_controls.set_controls_enabled(_is_touch_mode and not blocked)
 
 
 func _on_play_again_pressed() -> void:

@@ -5,6 +5,7 @@ extends Node3D
 ## and automatically falls back to textured PlaneMesh quads on Web / gl_compatibility.
 
 var _use_compat_quads: bool = false
+var _max_splatters: int = GameConstants.MAX_SPLATTERS
 var _decals: Array[Decal] = []
 var _quads: Array[MeshInstance3D] = []
 var _quad_mats: Array[StandardMaterial3D] = []
@@ -33,6 +34,11 @@ func _detect_backend() -> void:
 	_use_compat_quads = (
 		OS.has_feature("web")
 		or RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	)
+	_max_splatters = (
+		GameConstants.MAX_SPLATTERS_MOBILE
+		if GameConstants.is_mobile_platform()
+		else GameConstants.MAX_SPLATTERS
 	)
 
 
@@ -80,8 +86,8 @@ func spawn_splatter(hit_pos: Vector3, hit_normal: Vector3, team: int, size_scale
 		_allocate_pool()
 
 	var idx := _write_index
-	_write_index = (_write_index + 1) % GameConstants.MAX_SPLATTERS
-	if _active_count < GameConstants.MAX_SPLATTERS:
+	_write_index = (_write_index + 1) % _max_splatters
+	if _active_count < _max_splatters:
 		_active_count += 1
 
 	var normal := hit_normal.normalized() if hit_normal.length_squared() > 0.0001 else Vector3.UP
@@ -175,7 +181,7 @@ func _allocate_pool() -> void:
 		_shared_quad_mesh.size = Vector2(1.0, 1.0)
 		_shared_quad_mesh.subdivide_width = 0
 		_shared_quad_mesh.subdivide_depth = 0
-		for i in GameConstants.MAX_SPLATTERS:
+		for i in _max_splatters:
 			var mat := StandardMaterial3D.new()
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -197,7 +203,7 @@ func _allocate_pool() -> void:
 
 	if not _decals.is_empty():
 		return
-	for i in GameConstants.MAX_SPLATTERS:
+	for i in _max_splatters:
 		var decal := Decal.new()
 		decal.name = "Splat_%03d" % i
 		decal.cull_mask = GameConstants.VIS_LAYER_ARENA_SURFACES

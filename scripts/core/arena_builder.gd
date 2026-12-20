@@ -160,6 +160,16 @@ func _setup_lighting_and_environment() -> void:
 	env.adjustment_contrast = 1.04
 	env.adjustment_brightness = 1.0
 
+	if GameConstants.is_mobile_platform():
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 75.0
+		env.ssao_enabled = false
+		env.glow_bloom = 0.06
+		var vp := get_viewport()
+		if vp != null:
+			vp.scaling_3d_scale = 0.85
+			vp.msaa_3d = Viewport.MSAA_DISABLED if vp.get_visible_rect().size.x < 1050.0 else Viewport.MSAA_2X
+
 	world_env.environment = env
 
 
