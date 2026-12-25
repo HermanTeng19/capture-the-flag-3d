@@ -26,6 +26,7 @@ var _is_keyboard_mode: bool = true
 var _auto_aim_enabled: bool = true
 var _rotate_dismissed: bool = false
 var _mobile_start_pending: bool = false
+var _updating_scale_factor: bool = false
 
 # Tracked UI nodes
 @onready var _top_center: VBoxContainer = $Root/TopCenter
@@ -554,14 +555,58 @@ func _on_mobile_start_pressed() -> void:
 		_mobile_start_overlay.visible = false
 	if OS.has_feature("web") and not OS.has_feature("web_ios"):
 		JavaScriptBridge.eval("try { const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) { el.requestFullscreen().catch(() => {}); } } catch(e) {}")
-	if is_instance_valid(_game_manager) and _pending_start_mode != _current_team_size:
-		_current_team_size = _pending_start_mode
-		if _game_manager.has_method("start_match_with_mode"):
+	if is_instance_valid(_game_manager):
+		if _pending_start_mode != _current_team_size and _game_manager.has_method("start_match_with_mode"):
+			_current_team_size = _pending_start_mode
 			_game_manager.call("start_match_with_mode", _pending_start_mode)
-		elif _game_manager.has_method("set_team_size"):
-			_game_manager.call("set_team_size", _pending_start_mode, true)
+		elif _game_manager.has_method("restart_match"):
+			_game_manager.call("restart_match")
 	_rebuild_mode_ui(_current_team_size)
 	_update_touch_controls_enabled()
+
+
+func _update_mobile_content_scale(is_touch: bool) -> void:
+	if _updating_scale_factor:
+		return
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	var win := tree.root
+	if win.content_scale_mode != Window.CONTENT_SCALE_MODE_CANVAS_ITEMS:
+		return
+
+	var factor := 1.0
+	if is_touch:
+		var css_size := GameConstants.get_web_css_viewport_size()
+		if css_size.x <= 1.0 or css_size.y <= 1.0:
+			css_size = Vector2(win.size)
+		if css_size.x > 1.0 and css_size.y > 1.0:
+			var base_w := 1600.0
+			var base_h := 900.0
+			var base_aspect := base_w / base_h
+			var aspect := css_size.x / maxf(1.0, css_size.y)
+			var vp0_w := base_h * aspect if aspect >= base_aspect else base_w
+			var vp0_h := base_h if aspect >= base_aspect else base_w / maxf(0.2, aspect)
+			var css_short := minf(css_size.x, css_size.y)
+			if css_short < 520.0:
+				if css_size.x >= css_size.y:
+					var desired_h := maxf(clampf(css_size.y, 410.0, 460.0), 820.0 / maxf(0.5, aspect))
+					factor = clampf(vp0_h / desired_h, 1.0, 2.4)
+				else:
+					var desired_w := clampf(css_size.x, 420.0, 500.0)
+					factor = clampf(vp0_w / desired_w, 1.0, 3.85)
+			elif css_short < 1100.0:
+				if css_size.x >= css_size.y:
+					var desired_w := clampf(css_size.x, 1020.0, 1280.0)
+					factor = clampf(vp0_w / desired_w, 1.0, 1.65)
+				else:
+					var desired_w := clampf(css_size.x, 768.0, 920.0)
+					factor = clampf(vp0_w / desired_w, 1.0, 2.15)
+
+	if absf(win.content_scale_factor - factor) > 0.015:
+		_updating_scale_factor = true
+		win.content_scale_factor = factor
+		_updating_scale_factor = false
 
 
 func _get_safe_insets_vp() -> Vector4:
@@ -570,6 +615,19 @@ func _get_safe_insets_vp() -> Vector4:
 	if vp == null:
 		return Vector4.ZERO
 	var vp_size := vp.get_visible_rect().size
+	if OS.has_feature("web"):
+		var web_css := GameConstants.get_web_safe_insets_css()
+		if web_css.length_squared() > 0.0:
+			var css_sz := GameConstants.get_web_css_viewport_size()
+			if css_sz.x > 1.0 and css_sz.y > 1.0:
+				var wsx := vp_size.x / css_sz.x
+				var wsy := vp_size.y / css_sz.y
+				return Vector4(
+					clampf(web_css.x * wsx, 0.0, 64.0),
+					clampf(web_css.y * wsy, 0.0, 48.0),
+					clampf(web_css.z * wsx, 0.0, 64.0),
+					clampf(web_css.w * wsy, 0.0, 40.0)
+				)
 	var win_size := Vector2(DisplayServer.window_get_size())
 	if win_size.x <= 1.0 or win_size.y <= 1.0:
 		return Vector4.ZERO
@@ -587,6 +645,9 @@ func _get_safe_insets_vp() -> Vector4:
 
 
 func _apply_responsive_layout() -> void:
+	if _updating_scale_factor:
+		return
+	_update_mobile_content_scale(_is_touch_mode)
 	var vp := get_viewport()
 	var vp_size := vp.get_visible_rect().size if vp != null else Vector2(1600, 900)
 	var insets := _get_safe_insets_vp()
@@ -643,70 +704,127 @@ func _apply_responsive_layout() -> void:
 		_update_touch_controls_enabled()
 		return
 
-	# Touch mode — responsive Phone (< 1050px) vs Tablet/iPad (>= 1050px)
-	var is_phone := vp_size.x < 1050.0
+	# Touch mode — responsive Phone (< 1000px) vs Tablet/iPad (>= 1000px), plus narrow portrait stack
+	var is_phone := vp_size.x < 1000.0
+	var is_narrow_portrait := is_portrait and vp_size.x < 680.0
 	if _touch_controls != null:
 		_touch_controls.visible = true
 		_touch_controls.set_safe_margins(safe_l, safe_t, safe_r, safe_b)
 	if _keybind_pill != null:
 		_keybind_pill.visible = false
 
-	# Move StatusCard (+ StarShieldBanner below it) cleanly to Top-Left
-	if _bottom_left != null:
-		var bl_scale := 0.66 if is_phone else 0.84
-		_bottom_left.pivot_offset = Vector2.ZERO
-		_bottom_left.scale = Vector2(bl_scale, bl_scale)
-		_bottom_left.anchor_top = 0.0
-		_bottom_left.anchor_bottom = 0.0
-		_bottom_left.offset_left = safe_l + (8.0 if is_phone else 14.0)
-		_bottom_left.offset_top = safe_t + (6.0 if is_phone else 14.0)
-		_bottom_left.offset_right = _bottom_left.offset_left + 340.0
-		_bottom_left.offset_bottom = _bottom_left.offset_top + 220.0
-		_bottom_left.grow_vertical = Control.GROW_DIRECTION_END
-		_bottom_left.alignment = BoxContainer.ALIGNMENT_BEGIN
-		if _star_shield_banner != null and _status_card != null:
-			_bottom_left.move_child(_status_card, 0)
+	var btn_h := 38.0 if is_phone else 42.0
+	var mode_w := 116.0 if is_phone else 136.0
+	var ars_w := 108.0 if is_phone else 128.0
+	var btn_font := 13 if is_phone else 14
 
-	# Top-Center Scoreboard scaled neatly for phone width
-	if _top_center != null:
-		var tc_scale := 0.76 if is_phone else 0.96
-		_top_center.pivot_offset = Vector2(210.0, 0.0)
-		_top_center.scale = Vector2(tc_scale, tc_scale)
-		_top_center.offset_left = -210.0
-		_top_center.offset_top = safe_t + (6.0 if is_phone else 14.0)
-		_top_center.offset_right = 210.0
-		_top_center.offset_bottom = _top_center.offset_top + 140.0
+	if is_narrow_portrait:
+		var tc_p_scale := clampf((vp_size.x - 16.0) / 420.0, 0.56, 0.90)
+		if _top_center != null:
+			_top_center.pivot_offset = Vector2(210.0, 0.0)
+			_top_center.scale = Vector2(tc_p_scale, tc_p_scale)
+			_top_center.offset_left = -210.0
+			_top_center.offset_top = safe_t + 6.0
+			_top_center.offset_right = 210.0
+			_top_center.offset_bottom = _top_center.offset_top + 140.0
 
-	# Prominent unscaled MobileActionBar centered right beneath Scoreboard
-	if _mobile_action_bar != null:
-		_mobile_action_bar.visible = true
-		var bar_top := safe_t + (54.0 if is_phone else 74.0)
-		var btn_h := 32.0 if is_phone else 36.0
-		var mode_w := 104.0 if is_phone else 122.0
-		var ars_w := 98.0 if is_phone else 116.0
-		if _mobile_mode_btn != null:
-			_mobile_mode_btn.custom_minimum_size = Vector2(mode_w, btn_h)
-		if _mobile_arsenal_btn != null:
-			_mobile_arsenal_btn.custom_minimum_size = Vector2(ars_w, btn_h)
-		var bar_half_w := (mode_w + ars_w + 16.0) * 0.5
-		_mobile_action_bar.offset_left = -bar_half_w
-		_mobile_action_bar.offset_right = bar_half_w
-		_mobile_action_bar.offset_top = bar_top
-		_mobile_action_bar.offset_bottom = bar_top + btn_h
-	if _mobile_action_spacer != null:
-		_mobile_action_spacer.visible = true
-		_mobile_action_spacer.custom_minimum_size = Vector2(0.0, 52.0 if is_phone else 48.0)
+		var p_bar_top := safe_t + 54.0 * tc_p_scale + 10.0
+		if _mobile_action_bar != null:
+			_mobile_action_bar.visible = true
+			if _mobile_mode_btn != null:
+				_mobile_mode_btn.custom_minimum_size = Vector2(mode_w, btn_h)
+				_mobile_mode_btn.add_theme_font_size_override("font_size", btn_font)
+			if _mobile_arsenal_btn != null:
+				_mobile_arsenal_btn.custom_minimum_size = Vector2(ars_w, btn_h)
+				_mobile_arsenal_btn.add_theme_font_size_override("font_size", btn_font)
+			var p_bar_half_w := (mode_w + ars_w + 16.0) * 0.5
+			_mobile_action_bar.offset_left = -p_bar_half_w
+			_mobile_action_bar.offset_right = p_bar_half_w
+			_mobile_action_bar.offset_top = p_bar_top
+			_mobile_action_bar.offset_bottom = p_bar_top + btn_h
+		if _mobile_action_spacer != null:
+			_mobile_action_spacer.visible = true
+			_mobile_action_spacer.custom_minimum_size = Vector2(0.0, 58.0)
 
-	# Top-Right Minimap Frame scaled neatly to avoid any overlap
-	if _top_right != null:
-		var tr_scale := 0.72 if is_phone else 0.88
-		_top_right.pivot_offset = Vector2(258.0, 0.0)
-		_top_right.scale = Vector2(tr_scale, tr_scale)
-		var margin_r := safe_r + (8.0 if is_phone else 14.0)
-		_top_right.offset_right = -margin_r
-		_top_right.offset_left = -margin_r - 258.0
-		_top_right.offset_top = safe_t + (6.0 if is_phone else 14.0)
-		_top_right.offset_bottom = _top_right.offset_top + 176.0
+		var row_top := p_bar_top + btn_h + 8.0
+		if _bottom_left != null:
+			_bottom_left.pivot_offset = Vector2.ZERO
+			_bottom_left.scale = Vector2(0.54, 0.54)
+			_bottom_left.anchor_top = 0.0
+			_bottom_left.anchor_bottom = 0.0
+			_bottom_left.offset_left = safe_l + 6.0
+			_bottom_left.offset_top = row_top
+			_bottom_left.offset_right = _bottom_left.offset_left + 340.0
+			_bottom_left.offset_bottom = _bottom_left.offset_top + 220.0
+			_bottom_left.grow_vertical = Control.GROW_DIRECTION_END
+			_bottom_left.alignment = BoxContainer.ALIGNMENT_BEGIN
+			if _star_shield_banner != null and _status_card != null:
+				_bottom_left.move_child(_status_card, 0)
+
+		if _top_right != null:
+			_top_right.pivot_offset = Vector2(258.0, 0.0)
+			_top_right.scale = Vector2(0.50, 0.50)
+			var p_margin_r := safe_r + 6.0
+			_top_right.offset_right = -p_margin_r
+			_top_right.offset_left = -p_margin_r - 258.0
+			_top_right.offset_top = row_top
+			_top_right.offset_bottom = _top_right.offset_top + 176.0
+	else:
+		# Move StatusCard (+ StarShieldBanner below it) cleanly to Top-Left
+		if _bottom_left != null:
+			var bl_scale := 0.66 if is_phone else 0.84
+			_bottom_left.pivot_offset = Vector2.ZERO
+			_bottom_left.scale = Vector2(bl_scale, bl_scale)
+			_bottom_left.anchor_top = 0.0
+			_bottom_left.anchor_bottom = 0.0
+			_bottom_left.offset_left = safe_l + (8.0 if is_phone else 14.0)
+			_bottom_left.offset_top = safe_t + (6.0 if is_phone else 14.0)
+			_bottom_left.offset_right = _bottom_left.offset_left + 340.0
+			_bottom_left.offset_bottom = _bottom_left.offset_top + 220.0
+			_bottom_left.grow_vertical = Control.GROW_DIRECTION_END
+			_bottom_left.alignment = BoxContainer.ALIGNMENT_BEGIN
+			if _star_shield_banner != null and _status_card != null:
+				_bottom_left.move_child(_status_card, 0)
+
+		# Top-Center Scoreboard scaled neatly for phone width
+		if _top_center != null:
+			var tc_scale := 0.76 if is_phone else 0.96
+			_top_center.pivot_offset = Vector2(210.0, 0.0)
+			_top_center.scale = Vector2(tc_scale, tc_scale)
+			_top_center.offset_left = -210.0
+			_top_center.offset_top = safe_t + (6.0 if is_phone else 14.0)
+			_top_center.offset_right = 210.0
+			_top_center.offset_bottom = _top_center.offset_top + 140.0
+
+		# Prominent unscaled MobileActionBar centered right beneath Scoreboard
+		if _mobile_action_bar != null:
+			_mobile_action_bar.visible = true
+			var bar_top := safe_t + (54.0 if is_phone else 74.0)
+			if _mobile_mode_btn != null:
+				_mobile_mode_btn.custom_minimum_size = Vector2(mode_w, btn_h)
+				_mobile_mode_btn.add_theme_font_size_override("font_size", btn_font)
+			if _mobile_arsenal_btn != null:
+				_mobile_arsenal_btn.custom_minimum_size = Vector2(ars_w, btn_h)
+				_mobile_arsenal_btn.add_theme_font_size_override("font_size", btn_font)
+			var bar_half_w := (mode_w + ars_w + 16.0) * 0.5
+			_mobile_action_bar.offset_left = -bar_half_w
+			_mobile_action_bar.offset_right = bar_half_w
+			_mobile_action_bar.offset_top = bar_top
+			_mobile_action_bar.offset_bottom = bar_top + btn_h
+		if _mobile_action_spacer != null:
+			_mobile_action_spacer.visible = true
+			_mobile_action_spacer.custom_minimum_size = Vector2(0.0, 58.0 if is_phone else 56.0)
+
+		# Top-Right Minimap Frame scaled neatly to avoid any overlap
+		if _top_right != null:
+			var tr_scale := 0.72 if is_phone else 0.88
+			_top_right.pivot_offset = Vector2(258.0, 0.0)
+			_top_right.scale = Vector2(tr_scale, tr_scale)
+			var margin_r := safe_r + (8.0 if is_phone else 14.0)
+			_top_right.offset_right = -margin_r
+			_top_right.offset_left = -margin_r - 258.0
+			_top_right.offset_top = safe_t + (6.0 if is_phone else 14.0)
+			_top_right.offset_bottom = _top_right.offset_top + 176.0
 
 	_layout_weapon_modals(vp_size)
 	_update_touch_controls_enabled()

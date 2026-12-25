@@ -298,6 +298,40 @@ func _detect_web_touch() -> bool:
 	return _web_touch_detected
 
 
+func get_web_css_viewport_size() -> Vector2:
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		return Vector2.ZERO
+	var res: Variant = JavaScriptBridge.eval(
+		"(function(){try{var vv=window.visualViewport;var w=(vv&&vv.width)?vv.width:(window.innerWidth||0);var h=(vv&&vv.height)?vv.height:(window.innerHeight||0);return Math.round(w)+','+Math.round(h);}catch(e){return '0,0';}})()"
+	)
+	if res is String:
+		var parts := (res as String).split(",")
+		if parts.size() == 2:
+			var w := parts[0].to_float()
+			var h := parts[1].to_float()
+			if w > 1.0 and h > 1.0:
+				return Vector2(w, h)
+	return Vector2.ZERO
+
+
+func get_web_safe_insets_css() -> Vector4:
+	if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+		return Vector4.ZERO
+	var res: Variant = JavaScriptBridge.eval(
+		"(function(){try{return window.__ctfSafeInsets?window.__ctfSafeInsets():'0,0,0,0';}catch(e){return '0,0,0,0';}})()"
+	)
+	if res is String:
+		var parts := (res as String).split(",")
+		if parts.size() == 4:
+			return Vector4(
+				maxf(0.0, parts[0].to_float()),
+				maxf(0.0, parts[1].to_float()),
+				maxf(0.0, parts[2].to_float()),
+				maxf(0.0, parts[3].to_float())
+			)
+	return Vector4.ZERO
+
+
 func is_mobile_platform() -> bool:
 	return (
 		OS.has_feature("mobile")

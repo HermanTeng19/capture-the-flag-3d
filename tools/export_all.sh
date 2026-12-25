@@ -5,13 +5,22 @@ GODOT_BIN="${GODOT_BIN:-/opt/homebrew/bin/godot}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
+WEB_ONLY=0
+if [[ "${1:-}" == "--web-only" ]]; then
+  WEB_ONLY=1
+fi
+
 echo "==> Running Godot headless import..."
 "$GODOT_BIN" --headless --path . --import
 
 echo "==> Preparing build directories..."
 mkdir -p build/web build/macos build/windows
 touch build/.gdignore
-rm -rf build/web/* build/macos/* build/windows/*
+if [[ "$WEB_ONLY" -eq 1 ]]; then
+  rm -rf build/web/*
+else
+  rm -rf build/web/* build/macos/* build/windows/*
+fi
 
 echo "==> Exporting Web release..."
 "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
@@ -29,7 +38,7 @@ text = sw_path.read_text(encoding="utf-8")
 install_pat = r"self\.addEventListener\('install',\s*\(event\)\s*=>\s*\{[\s\S]*?\n\}\);"
 install_rep = """self.addEventListener('install', (event) => {
 	self.skipWaiting();
-	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });"""
 text, n_install = re.subn(install_pat, install_rep, text, count=1)
 assert n_install == 1, f"Expected 1 install listener, matched {n_install}"
@@ -59,7 +68,10 @@ fetch_rep = """if (isNavigate || isCacheable) {
 				try {
 					let response = await event.preloadResponse;
 					if (response == null) {
-						response = await self.fetch(event.request, { cache: 'no-cache' });
+						const netReq = isNavigate
+							? new Request(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
+							: new Request(event.request, { cache: 'no-cache' });
+						response = await self.fetch(netReq);
 					}
 					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
 						response = ensureCrossOriginIsolationHeaders(response);
@@ -140,24 +152,28 @@ cat > build/web/vercel.json <<'EOF'
 }
 EOF
 
-echo "==> Exporting macOS universal release..."
-"$GODOT_BIN" --headless --path . --export-release "macOS" build/macos/CaptureTheFlag.app
+if [[ "$WEB_ONLY" -eq 0 ]]; then
+  echo "==> Exporting macOS universal release..."
+  "$GODOT_BIN" --headless --path . --export-release "macOS" build/macos/CaptureTheFlag.app
 
-echo "==> Packaging macOS .zip and .dmg..."
-ditto -c -k --sequesterRsrc --keepParent build/macos/CaptureTheFlag.app build/macos/CaptureTheFlag-macOS.zip
-hdiutil create -volname "Capture the Flag" -srcfolder build/macos/CaptureTheFlag.app -ov -format UDZO build/macos/CaptureTheFlag-macOS.dmg
+  echo "==> Packaging macOS .zip and .dmg..."
+  ditto -c -k --sequesterRsrc --keepParent build/macos/CaptureTheFlag.app build/macos/CaptureTheFlag-macOS.zip
+  hdiutil create -volname "Capture the Flag" -srcfolder build/macos/CaptureTheFlag.app -ov -format UDZO build/macos/CaptureTheFlag-macOS.dmg
 
-echo "==> Exporting Windows Desktop x86_64 release..."
-"$GODOT_BIN" --headless --path . --export-release "Windows Desktop" build/windows/CaptureTheFlag.exe
+  echo "==> Exporting Windows Desktop x86_64 release..."
+  "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" build/windows/CaptureTheFlag.exe
 
-echo "==> Packaging Windows .zip..."
-(
-  cd build/windows
-  zip -r -9 CaptureTheFlag-Windows-x64.zip CaptureTheFlag.exe
-)
+  echo "==> Packaging Windows .zip..."
+  (
+    cd build/windows
+    zip -r -9 CaptureTheFlag-Windows-x64.zip CaptureTheFlag.exe
+  )
+fi
 
 echo "==> Export summary:"
 ls -lh build/web
-ls -lh build/macos
-du -sh build/macos/CaptureTheFlag.app
-ls -lh build/windows
+if [[ "$WEB_ONLY" -eq 0 ]]; then
+  ls -lh build/macos
+  du -sh build/macos/CaptureTheFlag.app
+  ls -lh build/windows
+fi

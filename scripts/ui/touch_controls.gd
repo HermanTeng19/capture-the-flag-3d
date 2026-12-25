@@ -112,7 +112,7 @@ func _recompute_layout() -> void:
 		var vp := get_viewport()
 		if vp != null:
 			s = vp.get_visible_rect().size
-	_is_phone = s.x < 1050.0
+	_is_phone = s.x < 1000.0
 
 	if _is_phone:
 		_stick_radius = 62.0
@@ -169,7 +169,7 @@ func _handle_touch_down(idx: int, p: Vector2) -> void:
 		var blocked_rects: Variant = _blocked_rects_provider.call()
 		if blocked_rects is Array:
 			for raw_r in blocked_rects:
-				if raw_r is Rect2 and (raw_r as Rect2).grow(6.0).has_point(p):
+				if raw_r is Rect2 and (raw_r as Rect2).grow(10.0).has_point(p):
 					return
 
 	# 1. Right-thumb ergonomic buttons take top priority (independent multi-touch)
@@ -197,7 +197,7 @@ func _handle_touch_down(idx: int, p: Vector2) -> void:
 	var s := size
 	if s.x <= 10.0:
 		return
-	var top_guard := maxf(92.0, _safe_top + 82.0) if _is_phone else maxf(120.0, _safe_top + 108.0)
+	var top_guard := maxf(104.0, _safe_top + 96.0) if _is_phone else maxf(124.0, _safe_top + 112.0)
 	var bottom_guard := s.y - _safe_bottom
 	if p.y <= top_guard or p.y >= bottom_guard:
 		return

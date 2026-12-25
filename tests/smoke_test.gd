@@ -1121,48 +1121,96 @@ func _test_mobile_fixes(game_manager: Node, hud_controller: Node) -> void:
 	var mob_mode_btn := hud_controller.find_child("MobileModeButton", true, false) as Button
 	var mob_ars_btn := hud_controller.find_child("MobileArsenalButton", true, false) as Button
 	var mode_card := hud_controller.find_child("ModeCard", true, false) as Control
+	var status_card := hud_controller.find_child("StatusCard", true, false) as Control
+	var minimap_frame := hud_controller.find_child("MinimapFrame", true, false) as Control
 	var start_overlay := hud_controller.get_node_or_null("Root/MobileStartOverlay") as Control
-	if not _assert(pc != null and touch_controls != null and mob_mode_btn != null and mob_ars_btn != null and mode_card != null and start_overlay != null, "Mobile fix UI nodes present (ActionBar buttons, ModeCard, MobileStartOverlay)"):
+	if not _assert(pc != null and touch_controls != null and mob_mode_btn != null and mob_ars_btn != null and mode_card != null and status_card != null and minimap_frame != null and start_overlay != null, "Mobile fix UI nodes present (ActionBar buttons, ModeCard, StatusCard, MinimapFrame, MobileStartOverlay)"):
 		return
 
-	pc.call("set_touch_mode", true)
 	var orig_size: Vector2i = root.size
-	for res in [Vector2i(844, 390), Vector2i(1180, 820)]:
-		root.size = res
-		if hud_controller.has_method("_apply_responsive_layout"):
-			hud_controller.call("_apply_responsive_layout")
-		await _step_frames(2, 3)
-		var m_rect := mob_mode_btn.get_global_rect()
-		var a_rect := mob_ars_btn.get_global_rect()
-		var vis_ok := mob_mode_btn.visible and mob_ars_btn.visible
-		var size_ok := m_rect.size.x >= 72.0 and m_rect.size.y >= 28.0 and a_rect.size.x >= 72.0 and a_rect.size.y >= 28.0
-		_assert(vis_ok and size_ok, "MobileActionBar visible & sized >=72x28 at %dx%d (mode=%s, ars=%s)" % [res.x, res.y, str(m_rect.size), str(a_rect.size)])
+	var orig_mode: int = root.content_scale_mode
+	var orig_factor: float = root.content_scale_factor
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	pc.call("set_touch_mode", true)
 
-		# ScreenTouch press inside MobileModeButton must NOT trigger TouchControls movement/aim sticks
-		var tap := InputEventScreenTouch.new()
-		tap.index = 9
-		tap.pressed = true
-		tap.position = m_rect.get_center()
-		touch_controls.call("_input", tap)
-		await _step_frames(2, 1)
-		var move_idx: int = int(touch_controls.get("_move_touch_idx"))
-		var aim_idx: int = int(touch_controls.get("_aim_touch_idx"))
-		_assert(move_idx != 9 and aim_idx != 9, "TouchControls ignores ScreenTouch inside MobileModeButton at %dx%d" % [res.x, res.y])
-
-	# ModeSelectOverlay scaled global rect fits strictly inside 844x390
+	# 1. iPhone Landscape (844x390) under production CANVAS_ITEMS
 	root.size = Vector2i(844, 390)
 	if hud_controller.has_method("_apply_responsive_layout"):
 		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 3)
+	var ip_vp := hud_controller.get_viewport().get_visible_rect().size
+	_assert(root.content_scale_factor > 1.8 and ip_vp.x < 1000.0, "iPhone 844x390 CANVAS_ITEMS scales cleanly into phone HUD (factor=%.3f, vp=%s)" % [root.content_scale_factor, str(ip_vp)])
+	var m_ip_rect := mob_mode_btn.get_global_rect()
+	var a_ip_rect := mob_ars_btn.get_global_rect()
+	_assert(mob_mode_btn.visible and mob_ars_btn.visible and m_ip_rect.size.x >= 100.0 and m_ip_rect.size.y >= 36.0 and a_ip_rect.size.x >= 100.0 and a_ip_rect.size.y >= 36.0, "MobileActionBar visible & >=100x36 at 844x390 (mode=%s, ars=%s)" % [str(m_ip_rect.size), str(a_ip_rect.size)])
+
+	var tap_ip := InputEventScreenTouch.new()
+	tap_ip.index = 9
+	tap_ip.pressed = true
+	tap_ip.position = m_ip_rect.get_center()
+	touch_controls.call("_input", tap_ip)
+	await _step_frames(2, 1)
+	_assert(int(touch_controls.get("_move_touch_idx")) != 9 and int(touch_controls.get("_aim_touch_idx")) != 9, "TouchControls ignores ScreenTouch inside MobileModeButton at 844x390")
+
 	hud_controller.call("open_mode_select")
 	await _step_frames(2, 4)
-	var scaled_rect := Rect2(mode_card.global_position, mode_card.size * mode_card.scale)
-	var active_vp := hud_controller.get_viewport().get_visible_rect().size
-	var fits_vp := scaled_rect.position.x >= -1.0 and scaled_rect.position.y >= -1.0 and scaled_rect.end.x <= active_vp.x + 1.0 and scaled_rect.end.y <= active_vp.y + 1.0
-	var card_cnt: int = int(hud_controller.call("get_mode_card_count"))
-	_assert(fits_vp and card_cnt == 4, "ModeSelectOverlay fits strictly inside viewport %s (rect=%s, cards=%d)" % [str(active_vp), str(scaled_rect), card_cnt])
+	var ip_mode_rect := mode_card.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, mode_card.size)
+	var ip_fits := ip_mode_rect.position.x >= -1.0 and ip_mode_rect.position.y >= -1.0 and ip_mode_rect.end.x <= ip_vp.x + 1.0 and ip_mode_rect.end.y <= ip_vp.y + 1.0
+	var ip_cards: int = int(hud_controller.call("get_mode_card_count"))
+	_assert(ip_fits and ip_cards == 4, "ModeSelectOverlay fits strictly inside iPhone CANVAS_ITEMS viewport %s (rect=%s, cards=%d)" % [str(ip_vp), str(ip_mode_rect), ip_cards])
 	hud_controller.call("close_mode_select")
 
-	# MobileStartOverlay contains 2v2, 3v3, 4v4, 5v5 buttons and TAP TO PLAY
+	# 2. iPad Landscape (1180x820) under production CANVAS_ITEMS
+	root.size = Vector2i(1180, 820)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 3)
+	var pad_vp := hud_controller.get_viewport().get_visible_rect().size
+	_assert(root.content_scale_factor > 1.25 and pad_vp.x >= 1000.0, "iPad 1180x820 CANVAS_ITEMS uses tablet HUD (factor=%.3f, vp=%s)" % [root.content_scale_factor, str(pad_vp)])
+	var m_pad_rect := mob_mode_btn.get_global_rect()
+	var a_pad_rect := mob_ars_btn.get_global_rect()
+	_assert(mob_mode_btn.visible and mob_ars_btn.visible and m_pad_rect.size.x >= 120.0 and m_pad_rect.size.y >= 38.0 and a_pad_rect.size.x >= 120.0 and a_pad_rect.size.y >= 38.0, "MobileActionBar visible & >=120x38 at 1180x820 (mode=%s, ars=%s)" % [str(m_pad_rect.size), str(a_pad_rect.size)])
+
+	var tap_pad := InputEventScreenTouch.new()
+	tap_pad.index = 10
+	tap_pad.pressed = true
+	tap_pad.position = m_pad_rect.get_center()
+	touch_controls.call("_input", tap_pad)
+	await _step_frames(2, 1)
+	_assert(int(touch_controls.get("_move_touch_idx")) != 10 and int(touch_controls.get("_aim_touch_idx")) != 10, "TouchControls ignores ScreenTouch inside MobileModeButton at 1180x820")
+
+	hud_controller.call("open_mode_select")
+	await _step_frames(2, 4)
+	var pad_mode_rect := mode_card.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, mode_card.size)
+	var pad_fits := pad_mode_rect.position.x >= -1.0 and pad_mode_rect.position.y >= -1.0 and pad_mode_rect.end.x <= pad_vp.x + 1.0 and pad_mode_rect.end.y <= pad_vp.y + 1.0
+	_assert(pad_fits, "ModeSelectOverlay fits strictly inside iPad CANVAS_ITEMS viewport %s (rect=%s)" % [str(pad_vp), str(pad_mode_rect)])
+	hud_controller.call("close_mode_select")
+
+	# 3. iPhone Portrait (390x844) under production CANVAS_ITEMS (no overlaps)
+	root.size = Vector2i(390, 844)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 3)
+	var p_vp := hud_controller.get_viewport().get_visible_rect().size
+	_assert(root.content_scale_factor > 3.0, "iPhone portrait 390x844 CANVAS_ITEMS factor > 3.0 (factor=%.3f, vp=%s)" % [root.content_scale_factor, str(p_vp)])
+	var p_bar := hud_controller.get_node_or_null("Root/MobileActionBar") as Control
+	var p_bar_rect := p_bar.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, p_bar.size) if p_bar != null else Rect2()
+	var p_status_rect := status_card.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, status_card.size)
+	var p_map_rect := minimap_frame.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, minimap_frame.size)
+	var no_overlap := (
+		not p_status_rect.intersects(p_map_rect)
+		and not p_status_rect.intersects(p_bar_rect)
+		and not p_map_rect.intersects(p_bar_rect)
+	)
+	_assert(no_overlap, "Portrait HUD panels do not overlap (bar=%s status=%s map=%s)" % [str(p_bar_rect), str(p_status_rect), str(p_map_rect)])
+
+	# 4. MobileStartOverlay buttons & TAP TO PLAY fresh match reset
+	root.size = Vector2i(844, 390)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	await _step_frames(2, 2)
+	hud_controller.call("show_mobile_start_for_preview", true)
+	await _step_frames(2, 2)
 	var start_btns: Array[Node] = []
 	_find_all_of_class(start_overlay, "Button", start_btns)
 	var seen_2 := false
@@ -1178,7 +1226,13 @@ func _test_mobile_fixes(game_manager: Node, hud_controller: Node) -> void:
 		if "5V5" in t: seen_5 = true
 		if "TAP TO PLAY" in t: seen_play = true
 	_assert(seen_2 and seen_3 and seen_4 and seen_5 and seen_play, "MobileStartOverlay has 2v2/3v3/4v4/5v5 buttons and TAP TO PLAY (2=%s 3=%s 4=%s 5=%s play=%s)" % [str(seen_2), str(seen_3), str(seen_4), str(seen_5), str(seen_play)])
+	hud_controller.call("_on_mobile_start_pressed")
+	await _step_frames(2, 2)
+	var time_rem: float = float(game_manager.call("get_time_remaining"))
+	_assert((not start_overlay.visible) and time_rem >= 238.0, "TAP TO PLAY hides start overlay and restarts match clock (visible=%s, time=%.2f)" % [str(start_overlay.visible), time_rem])
 
+	root.content_scale_mode = orig_mode
+	root.content_scale_factor = orig_factor
 	root.size = orig_size
 
 
