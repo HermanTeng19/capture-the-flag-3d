@@ -31,6 +31,26 @@ const CAMERA_LOOKAHEAD_MAX := 2.5
 # Match Rules & Combat Constants
 # ---------------------------------------------------------------------------
 const TEAM_SIZE := 4
+const DEFAULT_TEAM_SIZE := 4
+const TEAM_SIZE_OPTIONS: PackedInt32Array = [2, 3, 4, 5]
+const TEAM_MODE_LABELS: Dictionary = {
+	2: "DUEL",
+	3: "SKIRMISH",
+	4: "CLASSIC",
+	5: "CHAOS",
+}
+const TEAM_MODE_SUBTITLES: Dictionary = {
+	2: "Fast 1v1 + 1 Bot · Tight Tactical",
+	3: "Balanced 6-Player Action",
+	4: "Standard Speedball Arena",
+	5: "All-Out 10-Player Paint War",
+}
+const TEAM_MODE_COLORS: Dictionary = {
+	2: Color("#38BDF8"),
+	3: Color("#4ADE80"),
+	4: Color("#FFD41F"),
+	5: Color("#FB7185"),
+}
 const SCORE_LIMIT := 3
 const MATCH_DURATION_SEC := 240.0
 const RESPAWN_TIME_SEC := 3.0
@@ -321,12 +341,26 @@ func get_base_position(team: int) -> Vector3:
 	return Vector3(x, 0.0, 0.0)
 
 
-func get_spawn_positions(team: int) -> Array[Vector3]:
+func get_spawn_positions(team: int, count: int = TEAM_SIZE) -> Array[Vector3]:
 	var x := -25.2 if team == Team.AZURE else 25.2
+	var offsets: PackedFloat32Array
+	match count:
+		2:
+			offsets = PackedFloat32Array([-2.2, 2.2])
+		3:
+			offsets = PackedFloat32Array([-3.6, 0.0, 3.6])
+		5:
+			offsets = PackedFloat32Array([-5.6, -2.8, 0.0, 2.8, 5.6])
+		_:
+			offsets = SPAWN_Z_OFFSETS
 	var positions: Array[Vector3] = []
-	for z_offset in SPAWN_Z_OFFSETS:
-		positions.append(Vector3(x, 0.0, z_offset))
+	for z_offset in offsets:
+		positions.append(clamp_to_playable_field(Vector3(x, 0.0, z_offset), 2.0, 2.0))
 	return positions
+
+
+func get_team_mode_label(team_size: int) -> String:
+	return str(TEAM_MODE_LABELS.get(team_size, "CLASSIC"))
 
 
 func clamp_to_playable_field(pos: Vector3, margin_x: float = 1.8, margin_z: float = 1.8) -> Vector3:
