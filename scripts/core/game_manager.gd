@@ -12,6 +12,7 @@ signal player_respawn_updated(is_respawning: bool, time_remaining: float)
 signal banner_event(message: String, accent_variant: Variant)
 signal match_ended(winner_team: int, azure_score: int, crimson_score: int)
 signal progression_updated(snapshot: Dictionary)
+signal team_size_changed(team_size: int)
 
 const SCENE_ARENA := "res://scenes/arena/arena.tscn"
 const SCENE_FLAG := "res://scenes/arena/flag.tscn"
@@ -38,6 +39,7 @@ var crimson_units: Array[Combatant] = []
 var human_player: Combatant
 
 var scores: Array[int] = [0, 0]
+var current_team_size: int = GameConstants.DEFAULT_TEAM_SIZE
 var match_state: int = GameConstants.MatchState.PLAYING
 var match_time_remaining: float = GameConstants.MATCH_DURATION_SEC
 
@@ -154,6 +156,7 @@ func bootstrap_match() -> void:
 	player_respawn_updated.emit(false, 0.0)
 	if progression != null:
 		progression_updated.emit(progression.get_snapshot())
+	team_size_changed.emit(current_team_size)
 
 
 func _process(delta: float) -> void:
@@ -258,6 +261,27 @@ func try_score_capture(unit: Node3D, base_team: int) -> bool:
 	return true
 
 
+func get_team_size() -> int:
+	return current_team_size
+
+
+func set_team_size(new_size: int, restart_immediately: bool = true) -> bool:
+	if not (new_size in GameConstants.TEAM_SIZE_OPTIONS):
+		return false
+	current_team_size = new_size
+	if restart_immediately:
+		restart_match()
+	team_size_changed.emit(current_team_size)
+	var mode_label := GameConstants.get_team_mode_label(current_team_size)
+	var mode_col: Color = GameConstants.TEAM_MODE_COLORS.get(current_team_size, Color("#FFD41F"))
+	banner_event.emit("MODE: %dV%d %s" % [current_team_size, current_team_size, mode_label], mode_col)
+	return true
+
+
+func start_match_with_mode(new_size: int) -> void:
+	set_team_size(new_size, true)
+
+
 func restart_match() -> void:
 	match_state = GameConstants.MatchState.PLAYING
 	scores = [0, 0]
@@ -273,23 +297,52 @@ func restart_match() -> void:
 	if pickup_manager != null:
 		pickup_manager.reset_match()
 
-	# Return both flags
+	# Return both flags BEFORE rebuilding/removing any combatants so no flag is parented to a freed node
 	for t in [GameConstants.Team.AZURE, GameConstants.Team.CRIMSON]:
 		var f: FlagController = flags.get(t, null)
 		if f != null:
 			f.return_to_base("restart", true)
 
-	# Respawn all combatants at original slots (preserving player's unlocked & equipped weapon)
-	for unit in azure_units:
-		if is_instance_valid(unit):
-			if unit == human_player and progression != null:
-				unit.equip_weapon(progression.equipped_weapon_id)
-			unit.reset_for_match(unit.spawn_position)
-			_set_unit_control_enabled(unit, true)
-	for unit in crimson_units:
-		if is_instance_valid(unit):
-			unit.reset_for_match(unit.spawn_position)
-			_set_unit_control_enabled(unit, true)
+	# Rebuild roster dynamically whenever team size changed (or any unit ref is missing/freed)
+	var needs_rebuild := (
+		azure_units.size() != current_team_size
+		or crimson_units.size() != current_team_size
+		or human_player == null
+		or not is_instance_valid(human_player)
+	)
+	if not needs_rebuild:
+		for u in azure_units:
+			if u == null or not is_instance_valid(u):
+				needs_rebuild = true
+				break
+	if not needs_rebuild:
+		for u in crimson_units:
+			if u == null or not is_instance_valid(u):
+				needs_rebuild = true
+				break
+
+	if needs_rebuild:
+		_clear_roster_nodes()
+		_spawn_roster()
+		if human_player != null:
+			if progression != null:
+				human_player.equip_weapon(progression.equipped_weapon_id)
+			var pc := human_player.get_node_or_null("PlayerController") as PlayerController
+			if pc != null:
+				pc.set_camera_rig(camera_rig)
+				pc.set_game_manager(self)
+	else:
+		# Respawn all combatants at original slots (preserving player's unlocked & equipped weapon)
+		for unit in azure_units:
+			if is_instance_valid(unit):
+				if unit == human_player and progression != null:
+					unit.equip_weapon(progression.equipped_weapon_id)
+				unit.reset_for_match(unit.spawn_position)
+				_set_unit_control_enabled(unit, true)
+		for unit in crimson_units:
+			if is_instance_valid(unit):
+				unit.reset_for_match(unit.spawn_position)
+				_set_unit_control_enabled(unit, true)
 
 	if camera_rig != null and human_player != null:
 		camera_rig.set_target(human_player, true)
@@ -306,6 +359,7 @@ func restart_match() -> void:
 	player_respawn_updated.emit(false, 0.0)
 	if progression != null:
 		progression_updated.emit(progression.get_snapshot())
+	team_size_changed.emit(current_team_size)
 
 
 func get_minimap_snapshot() -> Dictionary:
@@ -466,16 +520,37 @@ func _spawn_bases_and_flags() -> void:
 		flags[team] = flag
 
 
+func _clear_roster_nodes() -> void:
+	# Ensure flags are detached from any unit before clearing actors
+	for t in [GameConstants.Team.AZURE, GameConstants.Team.CRIMSON]:
+		var f: FlagController = flags.get(t, null)
+		if f != null and is_instance_valid(f):
+			if f.get_parent() != _flags_root and _flags_root != null and is_instance_valid(_flags_root):
+				f.reparent(_flags_root, false)
+			f.return_to_base("restart", true)
+
+	azure_units.clear()
+	crimson_units.clear()
+	_respawn_queue.clear()
+	human_player = null
+
+	if _actors_root != null and is_instance_valid(_actors_root):
+		for child in _actors_root.get_children():
+			_actors_root.remove_child(child)
+			child.queue_free()
+
+
 func _spawn_roster() -> void:
 	azure_units.clear()
 	crimson_units.clear()
 
-	var azure_spawns := GameConstants.get_spawn_positions(GameConstants.Team.AZURE)
-	var crimson_spawns := GameConstants.get_spawn_positions(GameConstants.Team.CRIMSON)
+	var azure_spawns := GameConstants.get_spawn_positions(GameConstants.Team.AZURE, current_team_size)
+	var crimson_spawns := GameConstants.get_spawn_positions(GameConstants.Team.CRIMSON, current_team_size)
+	var human_slot := 2 if current_team_size == 5 else (1 if current_team_size >= 3 else 0)
 
-	# Azure team: slot 1 is human player, slots 0, 2, 3 are AI bots
-	for i in GameConstants.TEAM_SIZE:
-		var is_hum := (i == 1)
+	# Azure team: 1 human player + (current_team_size - 1) AI bots
+	for i in current_team_size:
+		var is_hum := (i == human_slot)
 		var unit := _instantiate_combatant(is_hum)
 		var u_name := "Player" if is_hum else "AzureBot_%d" % i
 		unit.name = u_name
@@ -488,11 +563,11 @@ func _spawn_roster() -> void:
 		else:
 			var brain := unit.get_node_or_null("AIBrain") as AIBrain
 			if brain != null:
-				brain.setup(self, GameConstants.AIRole.ATTACKER, -1.0 if i < 2 else 1.0)
+				brain.setup(self, GameConstants.AIRole.ATTACKER, -1.0 if i % 2 == 0 else 1.0)
 		azure_units.append(unit)
 
-	# Crimson team: 4 AI bots
-	for i in GameConstants.TEAM_SIZE:
+	# Crimson team: current_team_size AI bots
+	for i in current_team_size:
 		var unit := _instantiate_combatant(false)
 		var u_name := "CrimsonBot_%d" % i
 		unit.name = u_name
@@ -616,6 +691,22 @@ func _assign_team_roles(units: Array[Combatant], team: int) -> void:
 		return a.global_position.distance_squared_to(my_base) < b.global_position.distance_squared_to(my_base)
 	)
 
+	var enemy_carried := (enemy_flag != null and enemy_flag.is_carried())
+	var my_flag_dropped := (my_flag != null and my_flag.is_dropped())
+
+	# Balanced role distribution scaling cleanly from 2v2 through 5v5
+	if bots.size() == 1:
+		# Azure 2v2 ally: flexible Defender/Support
+		var brain := bots[0].get_node_or_null("AIBrain") as AIBrain
+		if brain != null:
+			if bots[0].get_carried_flag() != null:
+				brain.set_role(GameConstants.AIRole.ATTACKER)
+			elif enemy_carried or my_flag_dropped:
+				brain.set_role(GameConstants.AIRole.SUPPORT)
+			else:
+				brain.set_role(GameConstants.AIRole.DEFENDER)
+		return
+
 	var defender_assigned := false
 	for idx in bots.size():
 		var bot := bots[idx]
@@ -625,12 +716,25 @@ func _assign_team_roles(units: Array[Combatant], team: int) -> void:
 		if not defender_assigned and bot.get_carried_flag() == null:
 			brain.set_role(GameConstants.AIRole.DEFENDER)
 			defender_assigned = true
-		elif (enemy_flag != null and enemy_flag.is_carried() and enemy_flag.get_carrier() != bot) or (my_flag != null and my_flag.is_dropped()):
+		elif (enemy_carried and enemy_flag.get_carrier() != bot) or my_flag_dropped:
 			brain.set_role(GameConstants.AIRole.SUPPORT)
-		elif idx % 2 == 1:
+		elif current_team_size >= 5:
+			# 5v5: 1 Defender + 2 Attackers + 2 Support/Escort
+			if idx == 1 or idx == 2:
+				brain.set_role(GameConstants.AIRole.ATTACKER)
+			else:
+				brain.set_role(GameConstants.AIRole.SUPPORT)
+		elif bots.size() == 2:
+			# 2v2 Crimson (2 bots): 1 Defender + 1 Attacker; 3v3 Azure (2 bots): 1 Defender + 1 Support/Attacker
+			brain.set_role(
+				GameConstants.AIRole.SUPPORT
+				if (team == GameConstants.Team.AZURE and current_team_size == 3)
+				else GameConstants.AIRole.ATTACKER
+			)
+		elif idx == 1:
 			brain.set_role(GameConstants.AIRole.ATTACKER)
 		else:
-			brain.set_role(GameConstants.AIRole.SUPPORT if bots.size() >= 3 and idx == 2 else GameConstants.AIRole.ATTACKER)
+			brain.set_role(GameConstants.AIRole.SUPPORT if (idx % 2 == 0) else GameConstants.AIRole.ATTACKER)
 
 
 func _finish_match_by_timer() -> void:

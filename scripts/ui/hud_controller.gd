@@ -61,6 +61,7 @@ var _mobile_start_pending: bool = false
 @onready var _ammo_state_label: Label = $Root/BottomLeft/StatusCard/VBox/BottomRow/AmmoColumn/AmmoLabel
 @onready var _weapon_dot: ColorRect = $Root/BottomLeft/StatusCard/VBox/WeaponRow/WeaponDot
 @onready var _weapon_badge_label: Label = $Root/BottomLeft/StatusCard/VBox/WeaponRow/WeaponBadgeLabel
+@onready var _mode_pill_btn: Button = $Root/BottomLeft/StatusCard/VBox/WeaponRow/ModePillButton
 @onready var _arsenal_btn: Button = $Root/BottomLeft/StatusCard/VBox/WeaponRow/ArsenalButton
 
 @onready var _respawn_banner: PanelContainer = $Root/RespawnBanner
@@ -70,6 +71,7 @@ var _mobile_start_pending: bool = false
 @onready var _arsenal_overlay: Control = $Root/ArsenalOverlay
 @onready var _arsenal_card: PanelContainer = $Root/ArsenalOverlay/ArsenalCard
 @onready var _arsenal_wins_label: Label = $Root/ArsenalOverlay/ArsenalCard/VBox/HeaderRow/ArsenalWinsLabel
+@onready var _arsenal_mode_btn: Button = $Root/ArsenalOverlay/ArsenalCard/VBox/HeaderRow/ArsenalModeButton
 @onready var _arsenal_grid: GridContainer = $Root/ArsenalOverlay/ArsenalCard/VBox/ArsenalGrid
 @onready var _arsenal_close_btn: Button = $Root/ArsenalOverlay/ArsenalCard/VBox/CloseArsenalButton
 
@@ -82,7 +84,13 @@ var _mobile_start_pending: bool = false
 @onready var _unlock_label: Label = $Root/MatchEndOverlay/EndCard/VBox/UnlockBanner/UnlockLabel
 @onready var _weapon_grid: GridContainer = $Root/MatchEndOverlay/EndCard/VBox/WeaponGrid
 @onready var _match_end_accent: ColorRect = $Root/MatchEndOverlay/EndCard/VBox/EndAccent
-@onready var _play_again_btn: Button = $Root/MatchEndOverlay/EndCard/VBox/PlayAgainButton
+@onready var _end_mode_btn: Button = $Root/MatchEndOverlay/EndCard/VBox/ActionRow/EndModeButton
+@onready var _play_again_btn: Button = $Root/MatchEndOverlay/EndCard/VBox/ActionRow/PlayAgainButton
+
+@onready var _mode_select_overlay: Control = $Root/ModeSelectOverlay
+@onready var _mode_card: PanelContainer = $Root/ModeSelectOverlay/ModeCard
+@onready var _mode_grid: GridContainer = $Root/ModeSelectOverlay/ModeCard/VBox/ModeGrid
+@onready var _mode_close_btn: Button = $Root/ModeSelectOverlay/ModeCard/VBox/CloseModeButton
 
 @onready var _rotate_overlay: Control = $Root/RotateOverlay
 @onready var _rotate_continue_btn: Button = $Root/RotateOverlay/RotateCard/VBox/ContinueButton
@@ -90,6 +98,7 @@ var _mobile_start_pending: bool = false
 @onready var _mobile_start_btn: Button = $Root/MobileStartOverlay/StartButton
 
 var _connected_signals: Array[Dictionary] = []
+var _current_team_size: int = 4
 var _last_progression_snapshot: Dictionary = {
 	"total_wins": 0,
 	"unlocked": ["starter_carbine"],
@@ -105,6 +114,8 @@ func _ready() -> void:
 	_match_end_overlay.visible = false
 	if _arsenal_overlay != null:
 		_arsenal_overlay.visible = false
+	if _mode_select_overlay != null:
+		_mode_select_overlay.visible = false
 	if _unlock_banner != null:
 		_unlock_banner.visible = false
 	if _rotate_overlay != null:
@@ -138,6 +149,14 @@ func _ready() -> void:
 		_play_again_btn.pressed.connect(_on_play_again_pressed)
 	if _arsenal_btn != null and not _arsenal_btn.pressed.is_connected(_on_arsenal_btn_pressed):
 		_arsenal_btn.pressed.connect(_on_arsenal_btn_pressed)
+	if _mode_pill_btn != null and not _mode_pill_btn.pressed.is_connected(_on_mode_btn_pressed):
+		_mode_pill_btn.pressed.connect(_on_mode_btn_pressed)
+	if _arsenal_mode_btn != null and not _arsenal_mode_btn.pressed.is_connected(_on_mode_btn_pressed):
+		_arsenal_mode_btn.pressed.connect(_on_mode_btn_pressed)
+	if _end_mode_btn != null and not _end_mode_btn.pressed.is_connected(_on_mode_btn_pressed):
+		_end_mode_btn.pressed.connect(_on_mode_btn_pressed)
+	if _mode_close_btn != null and not _mode_close_btn.pressed.is_connected(close_mode_select):
+		_mode_close_btn.pressed.connect(close_mode_select)
 	if _arsenal_close_btn != null and not _arsenal_close_btn.pressed.is_connected(close_arsenal):
 		_arsenal_close_btn.pressed.connect(close_arsenal)
 	if _rotate_continue_btn != null and not _rotate_continue_btn.pressed.is_connected(_on_rotate_continue_pressed):
@@ -146,6 +165,7 @@ func _ready() -> void:
 		_mobile_start_btn.pressed.connect(_on_mobile_start_pressed)
 
 	_rebuild_weapon_ui(_last_progression_snapshot)
+	_rebuild_mode_ui(_current_team_size)
 
 	var vp := get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_apply_responsive_layout):
@@ -163,13 +183,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_ev := event as InputEventKey
 		if key_ev.pressed and not key_ev.echo:
+			if key_ev.keycode == KEY_ESCAPE and is_mode_select_open():
+				close_mode_select()
+				var vp_mode := get_viewport()
+				if vp_mode != null:
+					vp_mode.set_input_as_handled()
+				return
 			if key_ev.keycode == KEY_ESCAPE and is_arsenal_open():
 				close_arsenal()
 				var vp_esc := get_viewport()
 				if vp_esc != null:
 					vp_esc.set_input_as_handled()
 				return
-			if _match_ended and _match_end_overlay != null and _match_end_overlay.visible:
+			if _match_ended and _match_end_overlay != null and _match_end_overlay.visible and not is_mode_select_open():
 				if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
 					_on_play_again_pressed()
 					var vp := get_viewport()
@@ -210,6 +236,9 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 		_connect_defensive(_game_manager, &"banner_event", _on_banner_event)
 		_connect_defensive(_game_manager, &"match_ended", _on_match_ended)
 		_connect_defensive(_game_manager, &"progression_updated", _on_progression_updated)
+		_connect_defensive(_game_manager, &"team_size_changed", _on_team_size_changed)
+		if _game_manager.has_method("get_team_size"):
+			_current_team_size = int(_game_manager.call("get_team_size"))
 		if _game_manager.has_method("get_progression_snapshot"):
 			var snap: Variant = _game_manager.call("get_progression_snapshot")
 			if snap is Dictionary:
@@ -246,6 +275,7 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 	_update_ammo_display(GameConstants.MAX_AMMO, GameConstants.MAX_AMMO, false)
 	_update_dash_display(1.0)
 	_rebuild_weapon_ui(_last_progression_snapshot)
+	_rebuild_mode_ui(_current_team_size)
 	_apply_responsive_layout()
 
 
@@ -379,6 +409,7 @@ func _on_match_ended(winner_team: int, azure_score: int, crimson_score: int) -> 
 		if snap is Dictionary:
 			_last_progression_snapshot = snap
 	_rebuild_weapon_ui(_last_progression_snapshot)
+	_rebuild_mode_ui(_current_team_size)
 	_apply_responsive_layout()
 
 	_match_end_overlay.modulate.a = 0.0
@@ -658,6 +689,24 @@ func _layout_weapon_modals(vp_size: Vector2) -> void:
 			_arsenal_card.offset_bottom = 155.0
 			_arsenal_card.pivot_offset = Vector2(380.0, 155.0)
 		_arsenal_card.scale = Vector2(a_scale, a_scale)
+	if _mode_grid != null:
+		_mode_grid.columns = 2 if vp_size.x < 900.0 else 4
+	if _mode_card != null:
+		var use_m_2x2 := vp_size.x < 900.0
+		var m_scale := 0.84 if use_m_2x2 else 1.0
+		if use_m_2x2:
+			_mode_card.offset_left = -212.0
+			_mode_card.offset_right = 212.0
+			_mode_card.offset_top = -196.0
+			_mode_card.offset_bottom = 196.0
+			_mode_card.pivot_offset = Vector2(212.0, 196.0)
+		else:
+			_mode_card.offset_left = -390.0
+			_mode_card.offset_right = 390.0
+			_mode_card.offset_top = -170.0
+			_mode_card.offset_bottom = 170.0
+			_mode_card.pivot_offset = Vector2(390.0, 170.0)
+		_mode_card.scale = Vector2(m_scale, m_scale)
 
 
 func _update_touch_controls_enabled() -> void:
@@ -666,10 +715,174 @@ func _update_touch_controls_enabled() -> void:
 	var blocked := (
 		_match_ended
 		or is_arsenal_open()
+		or is_mode_select_open()
 		or (_rotate_overlay != null and _rotate_overlay.visible)
 		or (_mobile_start_overlay != null and _mobile_start_overlay.visible)
 	)
 	_touch_controls.set_controls_enabled(_is_touch_mode and not blocked)
+
+
+func open_mode_select() -> void:
+	if _mode_select_overlay == null:
+		return
+	if _arsenal_overlay != null:
+		_arsenal_overlay.visible = false
+	if is_instance_valid(_game_manager) and _game_manager.has_method("get_team_size"):
+		_current_team_size = int(_game_manager.call("get_team_size"))
+	_rebuild_mode_ui(_current_team_size)
+	var vp := get_viewport()
+	if vp != null:
+		_layout_weapon_modals(vp.get_visible_rect().size)
+	_mode_select_overlay.visible = true
+	_update_touch_controls_enabled()
+
+
+func close_mode_select() -> void:
+	if _mode_select_overlay != null and _mode_select_overlay.visible:
+		AudioManager.play_ui_click()
+		_mode_select_overlay.visible = false
+		_update_touch_controls_enabled()
+
+
+func is_mode_select_open() -> bool:
+	return _mode_select_overlay != null and _mode_select_overlay.visible
+
+
+func get_mode_card_count() -> int:
+	return _mode_grid.get_child_count() if _mode_grid != null else 0
+
+
+func _on_mode_btn_pressed() -> void:
+	AudioManager.play_ui_click()
+	if is_mode_select_open():
+		close_mode_select()
+	else:
+		open_mode_select()
+
+
+func _on_team_size_changed(team_size: int) -> void:
+	_current_team_size = team_size
+	_rebuild_mode_ui(_current_team_size)
+
+
+func _rebuild_mode_ui(active_size: int) -> void:
+	var mode_colors: Dictionary = {
+		2: Color("#38BDF8"),
+		3: Color("#4ADE80"),
+		4: Color("#FFD41F"),
+		5: Color("#FB7185"),
+	}
+	var mode_labels: Dictionary = {
+		2: "DUEL",
+		3: "SKIRMISH",
+		4: "CLASSIC",
+		5: "CHAOS",
+	}
+	var mode_subs: Dictionary = {
+		2: "Fast 1v1 + 1 Bot · Tight Tactical",
+		3: "Balanced 6-Player Action",
+		4: "Standard Speedball Arena",
+		5: "All-Out 10-Player Paint War",
+	}
+
+	if _mode_pill_btn != null:
+		_mode_pill_btn.text = "%dv%d" % [active_size, active_size]
+		var pill_col: Color = mode_colors.get(active_size, Color("#FFD41F"))
+		_mode_pill_btn.add_theme_color_override("font_color", pill_col)
+
+	if _mode_grid == null:
+		return
+	for child in _mode_grid.get_children():
+		_mode_grid.remove_child(child)
+		child.queue_free()
+
+	var sizes: Array[int] = [2, 3, 4, 5]
+	for sz in sizes:
+		var is_active := sz == active_size
+		var accent: Color = mode_colors.get(sz, Color("#FFD41F"))
+		var label_name := str(mode_labels.get(sz, "CLASSIC"))
+		var sub_text := str(mode_subs.get(sz, ""))
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(168, 138)
+		var card_sb := StyleBoxFlat.new()
+		card_sb.set_corner_radius_all(12)
+		card_sb.set_border_width_all(2 if is_active else 1)
+		card_sb.content_margin_left = 12
+		card_sb.content_margin_top = 10
+		card_sb.content_margin_right = 12
+		card_sb.content_margin_bottom = 10
+		if is_active:
+			card_sb.bg_color = Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.16, 0.96)
+			card_sb.border_color = accent
+		else:
+			card_sb.bg_color = Color(0.08, 0.11, 0.16, 0.92)
+			card_sb.border_color = Color(accent.r, accent.g, accent.b, 0.42)
+		card.add_theme_stylebox_override("panel", card_sb)
+
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 5)
+		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_child(vbox)
+
+		var size_lbl := Label.new()
+		size_lbl.text = "%dv%d" % [sz, sz]
+		size_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		size_lbl.add_theme_font_size_override("font_size", 24)
+		size_lbl.add_theme_color_override("font_color", accent)
+		vbox.add_child(size_lbl)
+
+		var name_lbl := Label.new()
+		name_lbl.text = label_name
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 13)
+		name_lbl.add_theme_color_override("font_color", Color("#F8FAFC"))
+		vbox.add_child(name_lbl)
+
+		var sub_lbl := Label.new()
+		sub_lbl.text = sub_text
+		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sub_lbl.add_theme_font_size_override("font_size", 10)
+		sub_lbl.add_theme_color_override("font_color", Color(0.76, 0.84, 0.92))
+		vbox.add_child(sub_lbl)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 30)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 11)
+		var btn_sb := StyleBoxFlat.new()
+		btn_sb.set_corner_radius_all(6)
+		btn_sb.set_border_width_all(1)
+		btn_sb.border_color = accent
+		if is_active:
+			btn.text = "ACTIVE ✓"
+			btn_sb.bg_color = Color(accent.r * 0.25, accent.g * 0.25, accent.b * 0.28, 0.95)
+			btn.add_theme_color_override("font_color", accent)
+		else:
+			btn.text = "PLAY %dV%d" % [sz, sz]
+			btn_sb.bg_color = Color(0.10, 0.42, 0.82, 0.95)
+			btn.add_theme_color_override("font_color", Color.WHITE)
+		btn.add_theme_stylebox_override("normal", btn_sb)
+		btn.add_theme_stylebox_override("hover", btn_sb)
+		btn.add_theme_stylebox_override("pressed", btn_sb)
+		var target_sz := sz
+		btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			_current_team_size = target_sz
+			_rebuild_mode_ui(_current_team_size)
+			if _mode_select_overlay != null:
+				_mode_select_overlay.visible = false
+			if is_instance_valid(_game_manager):
+				if _game_manager.has_method("start_match_with_mode"):
+					_game_manager.call("start_match_with_mode", target_sz)
+				elif _game_manager.has_method("set_team_size"):
+					_game_manager.call("set_team_size", target_sz, true)
+			_update_touch_controls_enabled()
+		)
+		vbox.add_child(btn)
+		_mode_grid.add_child(card)
 
 
 func open_arsenal() -> void:

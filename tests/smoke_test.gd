@@ -164,6 +164,9 @@ func _run_all() -> void:
 	# 10. 4-tier Weapon Progression & Win-Reward Selector
 	await _test_weapon_progression(game_manager, flags, azure_bots, crimson_bots, human_player, projectile_pool, hud_controller)
 
+	# 11. Selectable 2v2 / 3v3 / 4v4 / 5v5 Team Size Modes & ModeSelectOverlay
+	await _test_team_size_modes(game_manager, flags, hud_controller)
+
 	main.queue_free()
 	await _step_frames(2, 1)
 	_finish()
@@ -1000,6 +1003,110 @@ func _test_weapon_progression(
 		hud_controller.call("close_arsenal")
 		var closed := not bool(hud_controller.call("is_arsenal_open"))
 		_assert(opened and closed, "HUD Arsenal modal opens and closes cleanly")
+
+
+func _test_team_size_modes(game_manager: Node, flags: Array[Node], hud_controller: Node) -> void:
+	var half_x: float = float(_gc.get("FIELD_HALF_X"))
+	var half_z: float = float(_gc.get("FIELD_HALF_Z"))
+	var state_at_base: int = int(_gc.get("FlagState").get("AT_BASE"))
+
+	# 1. Default 4v4
+	_assert(int(game_manager.call("get_team_size")) == 4, "Default team size is 4 (4v4)")
+	var def_units: Array = game_manager.call("get_combatants", -1)
+	_assert(def_units.size() == 8, "Default 4v4 has 8 combatants (got %d)" % def_units.size())
+
+	# 2. Switch to 2v2 (check flags safely AT_BASE even if carried right before switch!)
+	var az_before: Array = game_manager.call("get_combatants", 0)
+	if not az_before.is_empty() and flags.size() == 2:
+		var cr_flag: Node = flags[1] if int(_get_prop_or(flags[1], "team", -1)) == 1 else flags[0]
+		if cr_flag.has_method("pickup"):
+			cr_flag.call("pickup", az_before[0])
+			await _step_frames(2, 1)
+
+	var ok2: bool = bool(game_manager.call("set_team_size", 2, true))
+	await _step_frames(4, 2)
+	var units2_az: Array = game_manager.call("get_combatants", 0)
+	var units2_cr: Array = game_manager.call("get_combatants", 1)
+	var snap2: Dictionary = game_manager.call("get_minimap_snapshot")
+	var flags_ok_2 := true
+	for f in flags:
+		if int(_get_flag_state(f)) != state_at_base:
+			flags_ok_2 = false
+	var humans2 := 0
+	for u in units2_az:
+		if is_instance_valid(u) and bool(_get_prop_or(u, "is_human", false)):
+			humans2 += 1
+	_assert(ok2 and units2_az.size() == 2 and units2_cr.size() == 2 and humans2 == 1, "2v2 spawns 2 Azure (1 human) & 2 Crimson")
+	_assert((snap2.get("combatants", []) as Array).size() == 4, "2v2 minimap snapshot has 4 combatants")
+	_assert(flags_ok_2, "2v2 switch cleanly returns flags AT_BASE with zero dangling carriers")
+	var mode_pill := hud_controller.find_child("ModePillButton", true, false) as Button
+	_assert(mode_pill != null and "2v2" in mode_pill.text.to_lower(), "HUD mode pill updates to '2v2' (text='%s')" % (mode_pill.text if mode_pill != null else "null"))
+
+	# 3. Switch to 3v3
+	var ok3: bool = bool(game_manager.call("set_team_size", 3, true))
+	await _step_frames(4, 2)
+	var snap3: Dictionary = game_manager.call("get_minimap_snapshot")
+	_assert(ok3 and (snap3.get("combatants", []) as Array).size() == 6, "3v3 spawns 6 combatants in minimap snapshot")
+	_assert(mode_pill != null and "3v3" in mode_pill.text.to_lower(), "HUD mode pill updates to '3v3' (text='%s')" % (mode_pill.text if mode_pill != null else "null"))
+
+	# 4. Switch to 5v5 -> 10 combatants, non-overlapping spawns inside bounds, AI bots move cleanly
+	var ok5: bool = bool(game_manager.call("set_team_size", 5, true))
+	await _step_frames(4, 2)
+	var units5: Array = game_manager.call("get_combatants", -1)
+	var units5_az: Array = game_manager.call("get_combatants", 0)
+	var units5_cr: Array = game_manager.call("get_combatants", 1)
+	var snap5: Dictionary = game_manager.call("get_minimap_snapshot")
+	var humans5 := 0
+	var spawns_in_bounds := true
+	var min_spawn_dist := 999.0
+	var start_pos5: Dictionary = {}
+	for i in units5.size():
+		var u := units5[i] as Node3D
+		if not is_instance_valid(u):
+			spawns_in_bounds = false
+			continue
+		if bool(_get_prop_or(u, "is_human", false)):
+			humans5 += 1
+		var p := u.global_position
+		start_pos5[u.get_instance_id()] = p
+		if absf(p.x) >= half_x - 1.0 or absf(p.z) >= half_z - 1.0:
+			spawns_in_bounds = false
+		for j in range(i + 1, units5.size()):
+			var u2 := units5[j] as Node3D
+			if is_instance_valid(u2):
+				var d := Vector2(p.x - u2.global_position.x, p.z - u2.global_position.z).length()
+				min_spawn_dist = minf(min_spawn_dist, d)
+	await _step_frames(35, 2)
+	var moved5 := 0
+	for u in units5:
+		if is_instance_valid(u) and not bool(_get_prop_or(u, "is_human", false)):
+			var sp: Vector3 = start_pos5[u.get_instance_id()]
+			if Vector2((u as Node3D).global_position.x - sp.x, (u as Node3D).global_position.z - sp.z).length() > 0.35:
+				moved5 += 1
+	_assert(ok5 and units5_az.size() == 5 and units5_cr.size() == 5 and humans5 == 1, "5v5 spawns 5 Azure (1 human) & 5 Crimson")
+	_assert((snap5.get("combatants", []) as Array).size() == 10, "5v5 minimap snapshot has 10 combatants")
+	_assert(spawns_in_bounds and min_spawn_dist >= 2.0, "5v5 spawns non-overlapping inside bounds (min_dist=%.2fm)" % min_spawn_dist)
+	_assert(moved5 >= 6, "5v5 AI bots move smoothly along NavMesh (%d/9 moved >0.35m)" % moved5)
+	_assert(mode_pill != null and "5v5" in mode_pill.text.to_lower(), "HUD mode pill updates to '5v5' (text='%s')" % (mode_pill.text if mode_pill != null else "null"))
+
+	# 5. Invalid sizes rejected & switch back to 4v4
+	var bad1: bool = bool(game_manager.call("set_team_size", 1, true))
+	var bad6: bool = bool(game_manager.call("set_team_size", 6, true))
+	_assert(not bad1 and not bad6 and int(game_manager.call("get_team_size")) == 5, "Invalid team sizes (1, 6) return false without mutating state")
+
+	var ok4: bool = bool(game_manager.call("set_team_size", 4, true))
+	await _step_frames(3, 2)
+	var units4: Array = game_manager.call("get_combatants", -1)
+	_assert(ok4 and units4.size() == 8, "Switching back to 4v4 restores 8 combatants")
+
+	# 6. ModeSelectOverlay open/close & card count
+	if hud_controller.has_method("open_mode_select") and hud_controller.has_method("close_mode_select"):
+		hud_controller.call("open_mode_select")
+		var opened := bool(hud_controller.call("is_mode_select_open"))
+		var card_cnt: int = int(hud_controller.call("get_mode_card_count"))
+		hud_controller.call("close_mode_select")
+		var closed := not bool(hud_controller.call("is_mode_select_open"))
+		_assert(opened and closed and card_cnt == 4, "ModeSelectOverlay opens/closes cleanly with 4 mode cards (count=%d)" % card_cnt)
 
 
 func _finish() -> void:
