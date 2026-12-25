@@ -373,6 +373,12 @@ layout_mode = 2
 mouse_filter = 2
 color = Color(0.96, 0.25, 0.18, 1)
 
+[node name="MobileActionSpacer" type="Control" parent="Root/TopCenter"]
+visible = false
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+mouse_filter = 2
+
 [node name="EventTicker" type="PanelContainer" parent="Root/TopCenter"]
 visible = false
 layout_mode = 2
@@ -745,6 +751,42 @@ color = Color(1, 0.42, 0.25, 1)
 visible = false
 layout_mode = 1
 
+[node name="MobileActionBar" type="HBoxContainer" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -124.0
+offset_top = 52.0
+offset_right = 124.0
+offset_bottom = 86.0
+grow_horizontal = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="MobileModeButton" type="Button" parent="Root/MobileActionBar"]
+custom_minimum_size = Vector2(108, 32)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(1, 0.84, 0.25, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBox_arsenal_btn")
+theme_override_styles/hover = SubResource("StyleBox_arsenal_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_arsenal_btn_hover")
+text = "MODE: 4v4"
+
+[node name="MobileArsenalButton" type="Button" parent="Root/MobileActionBar"]
+custom_minimum_size = Vector2(104, 32)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.22, 0.74, 0.97, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBox_arsenal_btn")
+theme_override_styles/hover = SubResource("StyleBox_arsenal_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_arsenal_btn_hover")
+text = "ARSENAL"
+
 [node name="ArsenalOverlay" type="ColorRect" parent="Root"]
 visible = false
 layout_mode = 1
@@ -1068,25 +1110,57 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.03, 0.05, 0.09, 0.72)
+color = Color(0.02, 0.035, 0.06, 0.80)
 
-[node name="StartButton" type="Button" parent="Root/MobileStartOverlay"]
-custom_minimum_size = Vector2(276, 68)
+[node name="MobileStartCard" type="PanelContainer" parent="Root/MobileStartOverlay"]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -138.0
-offset_top = -34.0
-offset_right = 138.0
-offset_bottom = 34.0
+offset_left = -350.0
+offset_top = -148.0
+offset_right = 350.0
+offset_bottom = 148.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_endcard")
+
+[node name="VBox" type="VBoxContainer" parent="Root/MobileStartOverlay/MobileStartCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Title" type="Label" parent="Root/MobileStartOverlay/MobileStartCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
+theme_override_font_sizes/font_size = 28
+text = "CAPTURE THE FLAG"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Root/MobileStartOverlay/MobileStartCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.8, 0.88, 0.96, 0.92)
+theme_override_font_sizes/font_size = 13
+text = "Select Match Mode"
+horizontal_alignment = 1
+
+[node name="StartModeGrid" type="GridContainer" parent="Root/MobileStartOverlay/MobileStartCard/VBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 4
+
+[node name="StartButton" type="Button" parent="Root/MobileStartOverlay/MobileStartCard/VBox"]
+custom_minimum_size = Vector2(260, 52)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 19
 theme_override_styles/normal = SubResource("StyleBox_btn_normal")
 theme_override_styles/hover = SubResource("StyleBox_btn_hover")
 theme_override_styles/pressed = SubResource("StyleBox_btn_hover")
-text = "TAP TO PLAY / 点击开始"
+text = "TAP TO PLAY"

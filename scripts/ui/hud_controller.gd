@@ -29,6 +29,10 @@ var _mobile_start_pending: bool = false
 
 # Tracked UI nodes
 @onready var _top_center: VBoxContainer = $Root/TopCenter
+@onready var _mobile_action_spacer: Control = $Root/TopCenter/MobileActionSpacer
+@onready var _mobile_action_bar: HBoxContainer = $Root/MobileActionBar
+@onready var _mobile_mode_btn: Button = $Root/MobileActionBar/MobileModeButton
+@onready var _mobile_arsenal_btn: Button = $Root/MobileActionBar/MobileArsenalButton
 @onready var _top_right: Control = $Root/TopRight
 @onready var _bottom_left: VBoxContainer = $Root/BottomLeft
 @onready var _status_card: PanelContainer = $Root/BottomLeft/StatusCard
@@ -95,10 +99,13 @@ var _mobile_start_pending: bool = false
 @onready var _rotate_overlay: Control = $Root/RotateOverlay
 @onready var _rotate_continue_btn: Button = $Root/RotateOverlay/RotateCard/VBox/ContinueButton
 @onready var _mobile_start_overlay: Control = $Root/MobileStartOverlay
-@onready var _mobile_start_btn: Button = $Root/MobileStartOverlay/StartButton
+@onready var _mobile_start_card: PanelContainer = $Root/MobileStartOverlay/MobileStartCard
+@onready var _start_mode_grid: GridContainer = $Root/MobileStartOverlay/MobileStartCard/VBox/StartModeGrid
+@onready var _mobile_start_btn: Button = $Root/MobileStartOverlay/MobileStartCard/VBox/StartButton
 
 var _connected_signals: Array[Dictionary] = []
 var _current_team_size: int = 4
+var _pending_start_mode: int = 4
 var _last_progression_snapshot: Dictionary = {
 	"total_wins": 0,
 	"unlocked": ["starter_carbine"],
@@ -122,10 +129,11 @@ func _ready() -> void:
 		_rotate_overlay.visible = false
 	if _touch_controls != null:
 		_touch_controls.visible = false
+		_touch_controls.set_blocked_rects_provider(_get_touch_blocked_rects)
 
 	_mobile_start_pending = (
 		OS.has_feature("web")
-		and GameConstants.is_mobile_platform()
+		and GameConstants.is_touch_device()
 		and not GameConstants.is_touch_preview_requested()
 	)
 	if _mobile_start_overlay != null:
@@ -149,8 +157,12 @@ func _ready() -> void:
 		_play_again_btn.pressed.connect(_on_play_again_pressed)
 	if _arsenal_btn != null and not _arsenal_btn.pressed.is_connected(_on_arsenal_btn_pressed):
 		_arsenal_btn.pressed.connect(_on_arsenal_btn_pressed)
+	if _mobile_arsenal_btn != null and not _mobile_arsenal_btn.pressed.is_connected(_on_arsenal_btn_pressed):
+		_mobile_arsenal_btn.pressed.connect(_on_arsenal_btn_pressed)
 	if _mode_pill_btn != null and not _mode_pill_btn.pressed.is_connected(_on_mode_btn_pressed):
 		_mode_pill_btn.pressed.connect(_on_mode_btn_pressed)
+	if _mobile_mode_btn != null and not _mobile_mode_btn.pressed.is_connected(_on_mode_btn_pressed):
+		_mobile_mode_btn.pressed.connect(_on_mode_btn_pressed)
 	if _arsenal_mode_btn != null and not _arsenal_mode_btn.pressed.is_connected(_on_mode_btn_pressed):
 		_arsenal_mode_btn.pressed.connect(_on_mode_btn_pressed)
 	if _end_mode_btn != null and not _end_mode_btn.pressed.is_connected(_on_mode_btn_pressed):
@@ -166,16 +178,13 @@ func _ready() -> void:
 
 	_rebuild_weapon_ui(_last_progression_snapshot)
 	_rebuild_mode_ui(_current_team_size)
+	_rebuild_start_mode_buttons()
 
 	var vp := get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_apply_responsive_layout):
 		vp.size_changed.connect(_apply_responsive_layout)
 
-	_is_touch_mode = (
-		GameConstants.is_touch_preview_requested()
-		or GameConstants.is_mobile_platform()
-		or DisplayServer.is_touchscreen_available()
-	)
+	_is_touch_mode = GameConstants.is_touch_device()
 	_apply_responsive_layout()
 
 
@@ -518,6 +527,26 @@ func _on_rotate_continue_pressed() -> void:
 	_update_touch_controls_enabled()
 
 
+func show_mobile_start_for_preview(show: bool) -> void:
+	_mobile_start_pending = show
+	if _mobile_start_overlay != null:
+		_mobile_start_overlay.visible = show
+	_rebuild_start_mode_buttons()
+	var vp := get_viewport()
+	if vp != null:
+		_layout_weapon_modals(vp.get_visible_rect().size)
+	_update_touch_controls_enabled()
+
+
+func _get_touch_blocked_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var btns: Array[Button] = [_mode_pill_btn, _arsenal_btn, _mobile_mode_btn, _mobile_arsenal_btn]
+	for btn in btns:
+		if btn != null and btn.is_visible_in_tree():
+			rects.append(btn.get_global_rect())
+	return rects
+
+
 func _on_mobile_start_pressed() -> void:
 	AudioManager.play_ui_click()
 	_mobile_start_pending = false
@@ -525,6 +554,13 @@ func _on_mobile_start_pressed() -> void:
 		_mobile_start_overlay.visible = false
 	if OS.has_feature("web") and not OS.has_feature("web_ios"):
 		JavaScriptBridge.eval("try { const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) { el.requestFullscreen().catch(() => {}); } } catch(e) {}")
+	if is_instance_valid(_game_manager) and _pending_start_mode != _current_team_size:
+		_current_team_size = _pending_start_mode
+		if _game_manager.has_method("start_match_with_mode"):
+			_game_manager.call("start_match_with_mode", _pending_start_mode)
+		elif _game_manager.has_method("set_team_size"):
+			_game_manager.call("set_team_size", _pending_start_mode, true)
+	_rebuild_mode_ui(_current_team_size)
 	_update_touch_controls_enabled()
 
 
@@ -570,6 +606,10 @@ func _apply_responsive_layout() -> void:
 		# Desktop layout — preserved 100% verbatim
 		if _touch_controls != null:
 			_touch_controls.visible = false
+		if _mobile_action_bar != null:
+			_mobile_action_bar.visible = false
+		if _mobile_action_spacer != null:
+			_mobile_action_spacer.visible = false
 		if _keybind_pill != null:
 			_keybind_pill.visible = true
 		if _top_center != null:
@@ -635,7 +675,27 @@ func _apply_responsive_layout() -> void:
 		_top_center.offset_left = -210.0
 		_top_center.offset_top = safe_t + (6.0 if is_phone else 14.0)
 		_top_center.offset_right = 210.0
-		_top_center.offset_bottom = _top_center.offset_top + 98.0
+		_top_center.offset_bottom = _top_center.offset_top + 140.0
+
+	# Prominent unscaled MobileActionBar centered right beneath Scoreboard
+	if _mobile_action_bar != null:
+		_mobile_action_bar.visible = true
+		var bar_top := safe_t + (54.0 if is_phone else 74.0)
+		var btn_h := 32.0 if is_phone else 36.0
+		var mode_w := 104.0 if is_phone else 122.0
+		var ars_w := 98.0 if is_phone else 116.0
+		if _mobile_mode_btn != null:
+			_mobile_mode_btn.custom_minimum_size = Vector2(mode_w, btn_h)
+		if _mobile_arsenal_btn != null:
+			_mobile_arsenal_btn.custom_minimum_size = Vector2(ars_w, btn_h)
+		var bar_half_w := (mode_w + ars_w + 16.0) * 0.5
+		_mobile_action_bar.offset_left = -bar_half_w
+		_mobile_action_bar.offset_right = bar_half_w
+		_mobile_action_bar.offset_top = bar_top
+		_mobile_action_bar.offset_bottom = bar_top + btn_h
+	if _mobile_action_spacer != null:
+		_mobile_action_spacer.visible = true
+		_mobile_action_spacer.custom_minimum_size = Vector2(0.0, 52.0 if is_phone else 48.0)
 
 	# Top-Right Minimap Frame scaled neatly to avoid any overlap
 	if _top_right != null:
@@ -653,60 +713,38 @@ func _apply_responsive_layout() -> void:
 
 
 func _layout_weapon_modals(vp_size: Vector2) -> void:
-	var use_2x2 := vp_size.x < 960.0
-	var cols := 2 if use_2x2 else 4
+	# Always use 4x1 row on landscape screens (covers iPhone 844x390, iPad 1180x820, Desktop 1600x900)
+	var is_landscape := vp_size.x >= 600.0 and vp_size.x > vp_size.y
+	var cols := 4 if is_landscape else 2
 	if _weapon_grid != null:
 		_weapon_grid.columns = cols
 	if _arsenal_grid != null:
 		_arsenal_grid.columns = cols
-	if _end_card != null:
-		var card_scale := 0.84 if vp_size.x < 960.0 else 1.0
-		if use_2x2:
-			_end_card.offset_left = -210.0
-			_end_card.offset_right = 210.0
-			_end_card.offset_top = -230.0
-			_end_card.offset_bottom = 230.0
-			_end_card.pivot_offset = Vector2(210.0, 230.0)
-		else:
-			_end_card.offset_left = -386.0
-			_end_card.offset_right = 386.0
-			_end_card.offset_top = -205.0
-			_end_card.offset_bottom = 205.0
-			_end_card.pivot_offset = Vector2(386.0, 205.0)
-		_end_card.scale = Vector2(card_scale, card_scale)
-	if _arsenal_card != null:
-		var a_scale := 0.84 if vp_size.x < 960.0 else 1.0
-		if use_2x2:
-			_arsenal_card.offset_left = -210.0
-			_arsenal_card.offset_right = 210.0
-			_arsenal_card.offset_top = -188.0
-			_arsenal_card.offset_bottom = 188.0
-			_arsenal_card.pivot_offset = Vector2(210.0, 188.0)
-		else:
-			_arsenal_card.offset_left = -380.0
-			_arsenal_card.offset_right = 380.0
-			_arsenal_card.offset_top = -155.0
-			_arsenal_card.offset_bottom = 155.0
-			_arsenal_card.pivot_offset = Vector2(380.0, 155.0)
-		_arsenal_card.scale = Vector2(a_scale, a_scale)
 	if _mode_grid != null:
-		_mode_grid.columns = 2 if vp_size.x < 900.0 else 4
+		_mode_grid.columns = cols
+	if _start_mode_grid != null:
+		_start_mode_grid.columns = cols
+
+	if _end_card != null:
+		_fit_modal_card(_end_card, 772.0 if is_landscape else 420.0, 410.0 if is_landscape else 460.0, vp_size)
+	if _arsenal_card != null:
+		_fit_modal_card(_arsenal_card, 760.0 if is_landscape else 420.0, 310.0 if is_landscape else 376.0, vp_size)
 	if _mode_card != null:
-		var use_m_2x2 := vp_size.x < 900.0
-		var m_scale := 0.84 if use_m_2x2 else 1.0
-		if use_m_2x2:
-			_mode_card.offset_left = -212.0
-			_mode_card.offset_right = 212.0
-			_mode_card.offset_top = -196.0
-			_mode_card.offset_bottom = 196.0
-			_mode_card.pivot_offset = Vector2(212.0, 196.0)
-		else:
-			_mode_card.offset_left = -390.0
-			_mode_card.offset_right = 390.0
-			_mode_card.offset_top = -170.0
-			_mode_card.offset_bottom = 170.0
-			_mode_card.pivot_offset = Vector2(390.0, 170.0)
-		_mode_card.scale = Vector2(m_scale, m_scale)
+		_fit_modal_card(_mode_card, 780.0 if is_landscape else 424.0, 336.0 if is_landscape else 392.0, vp_size)
+	if _mobile_start_card != null:
+		_fit_modal_card(_mobile_start_card, 720.0 if is_landscape else 420.0, 296.0 if is_landscape else 376.0, vp_size)
+
+
+func _fit_modal_card(card: PanelContainer, nat_w: float, nat_h: float, vp_size: Vector2) -> void:
+	var half_w := nat_w * 0.5
+	var half_h := nat_h * 0.5
+	card.offset_left = -half_w
+	card.offset_right = half_w
+	card.offset_top = -half_h
+	card.offset_bottom = half_h
+	card.pivot_offset = Vector2(half_w, half_h)
+	var fit := minf(1.0, minf((vp_size.x - 24.0) / maxf(1.0, nat_w), (vp_size.y - 20.0) / maxf(1.0, nat_h)))
+	card.scale = Vector2(fit, fit)
 
 
 func _update_touch_controls_enabled() -> void:
@@ -789,6 +827,17 @@ func _rebuild_mode_ui(active_size: int) -> void:
 		_mode_pill_btn.text = "%dv%d" % [active_size, active_size]
 		var pill_col: Color = mode_colors.get(active_size, Color("#FFD41F"))
 		_mode_pill_btn.add_theme_color_override("font_color", pill_col)
+	if _mobile_mode_btn != null:
+		_mobile_mode_btn.text = "MODE: %dv%d" % [active_size, active_size]
+		var m_col: Color = mode_colors.get(active_size, Color("#FFD41F"))
+		_mobile_mode_btn.add_theme_color_override("font_color", m_col)
+		var m_sb := _mobile_mode_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if m_sb != null:
+			var dup := m_sb.duplicate() as StyleBoxFlat
+			dup.border_color = Color(m_col.r, m_col.g, m_col.b, 0.78)
+			_mobile_mode_btn.add_theme_stylebox_override("normal", dup)
+
+	_rebuild_start_mode_buttons()
 
 	if _mode_grid == null:
 		return
@@ -841,6 +890,7 @@ func _rebuild_mode_ui(active_size: int) -> void:
 
 		var sub_lbl := Label.new()
 		sub_lbl.text = sub_text
+		sub_lbl.custom_minimum_size = Vector2(140, 28)
 		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sub_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -883,6 +933,52 @@ func _rebuild_mode_ui(active_size: int) -> void:
 		)
 		vbox.add_child(btn)
 		_mode_grid.add_child(card)
+
+
+func _rebuild_start_mode_buttons() -> void:
+	if _start_mode_grid == null:
+		return
+	for child in _start_mode_grid.get_children():
+		_start_mode_grid.remove_child(child)
+		child.queue_free()
+
+	var mode_colors: Dictionary = {
+		2: Color("#38BDF8"),
+		3: Color("#4ADE80"),
+		4: Color("#FFD41F"),
+		5: Color("#FB7185"),
+	}
+	var mode_labels: Dictionary = {
+		2: "DUEL",
+		3: "SKIRMISH",
+		4: "CLASSIC",
+		5: "CHAOS",
+	}
+	var sizes: Array[int] = [2, 3, 4, 5]
+	for sz in sizes:
+		var is_sel := sz == _pending_start_mode
+		var accent: Color = mode_colors.get(sz, Color("#FFD41F"))
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(150, 74)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.text = "%dv%d\n%s" % [sz, sz, str(mode_labels.get(sz, "CLASSIC"))]
+		btn.add_theme_font_size_override("font_size", 16)
+		var sb := StyleBoxFlat.new()
+		sb.set_corner_radius_all(12)
+		sb.set_border_width_all(3 if is_sel else 1)
+		sb.border_color = accent if is_sel else Color(accent.r, accent.g, accent.b, 0.45)
+		sb.bg_color = Color(accent.r * 0.18, accent.g * 0.18, accent.b * 0.22, 0.96) if is_sel else Color(0.08, 0.11, 0.16, 0.92)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+		btn.add_theme_color_override("font_color", accent if is_sel else Color("#F8FAFC"))
+		var target_sz := sz
+		btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			_pending_start_mode = target_sz
+			_rebuild_start_mode_buttons()
+		)
+		_start_mode_grid.add_child(btn)
 
 
 func open_arsenal() -> void:
@@ -936,6 +1032,13 @@ func _on_weapon_changed(weapon_id: String, weapon_cfg: Dictionary) -> void:
 		_weapon_badge_label.add_theme_color_override("font_color", accent)
 	if _weapon_dot != null:
 		_weapon_dot.color = accent
+	if _mobile_arsenal_btn != null:
+		_mobile_arsenal_btn.add_theme_color_override("font_color", accent)
+		var ma_sb := _mobile_arsenal_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if ma_sb != null:
+			var dup := ma_sb.duplicate() as StyleBoxFlat
+			dup.border_color = Color(accent.r, accent.g, accent.b, 0.78)
+			_mobile_arsenal_btn.add_theme_stylebox_override("normal", dup)
 	_last_progression_snapshot["equipped"] = weapon_id
 	_rebuild_weapon_ui(_last_progression_snapshot)
 
@@ -969,6 +1072,8 @@ func _rebuild_weapon_ui(snapshot: Dictionary) -> void:
 		_weapon_badge_label.add_theme_color_override("font_color", eq_accent)
 		if _weapon_dot != null:
 			_weapon_dot.color = eq_accent
+		if _mobile_arsenal_btn != null:
+			_mobile_arsenal_btn.add_theme_color_override("font_color", eq_accent)
 
 	if _unlock_banner != null and _unlock_label != null:
 		if unlocks_enforced and not newly.is_empty():
@@ -1042,6 +1147,7 @@ func _populate_weapon_grid(grid: GridContainer, unlocked: Array, equipped: Strin
 		# Stat Summary
 		var stat_lbl := Label.new()
 		stat_lbl.text = str(cfg.get("stat_summary", ""))
+		stat_lbl.custom_minimum_size = Vector2(140, 28)
 		stat_lbl.add_theme_font_size_override("font_size", 10)
 		stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		stat_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL

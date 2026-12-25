@@ -277,9 +277,25 @@ const COLOR_CONCRETE := Color("#D6D3CD")
 
 const SPAWN_Z_OFFSETS: PackedFloat32Array = [-4.5, -1.5, 1.5, 4.5]
 
+var _web_touch_checked: bool = false
+var _web_touch_detected: bool = false
+
 
 func get_opposite_team(team: int) -> int:
 	return Team.CRIMSON if team == Team.AZURE else Team.AZURE
+
+
+func _detect_web_touch() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	if not _web_touch_checked:
+		_web_touch_checked = true
+		if Engine.has_singleton("JavaScriptBridge"):
+			var res: Variant = JavaScriptBridge.eval(
+				"(function(){try{return Boolean((navigator.maxTouchPoints && navigator.maxTouchPoints > 0) || ('ontouchstart' in window) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));}catch(e){return false;}})()"
+			)
+			_web_touch_detected = (res is bool and res)
+	return _web_touch_detected
 
 
 func is_mobile_platform() -> bool:
@@ -289,7 +305,14 @@ func is_mobile_platform() -> bool:
 		or OS.has_feature("ios")
 		or OS.has_feature("web_android")
 		or OS.has_feature("web_ios")
+		or (OS.has_feature("web") and _detect_web_touch())
 	)
+
+
+func is_touch_device() -> bool:
+	if is_mobile_platform() or DisplayServer.is_touchscreen_available() or is_touch_preview_requested():
+		return true
+	return _detect_web_touch()
 
 
 func is_touch_preview_requested() -> bool:

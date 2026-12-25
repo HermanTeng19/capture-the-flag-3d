@@ -167,6 +167,9 @@ func _run_all() -> void:
 	# 11. Selectable 2v2 / 3v3 / 4v4 / 5v5 Team Size Modes & ModeSelectOverlay
 	await _test_team_size_modes(game_manager, flags, hud_controller)
 
+	# 12. Mobile Bug Fixes: MobileActionBar, blocked-rect anti-steal, landscape modal fit, MobileStartCard
+	await _test_mobile_fixes(game_manager, hud_controller)
+
 	main.queue_free()
 	await _step_frames(2, 1)
 	_finish()
@@ -1107,6 +1110,76 @@ func _test_team_size_modes(game_manager: Node, flags: Array[Node], hud_controlle
 		hud_controller.call("close_mode_select")
 		var closed := not bool(hud_controller.call("is_mode_select_open"))
 		_assert(opened and closed and card_cnt == 4, "ModeSelectOverlay opens/closes cleanly with 4 mode cards (count=%d)" % card_cnt)
+
+
+func _test_mobile_fixes(game_manager: Node, hud_controller: Node) -> void:
+	var human: Node3D = game_manager.call("get_human_player")
+	if not _assert(human != null, "Human player present for mobile fix checks"):
+		return
+	var pc := human.get_node_or_null("PlayerController")
+	var touch_controls := hud_controller.get_node_or_null("Root/TouchControls") as Control
+	var mob_mode_btn := hud_controller.find_child("MobileModeButton", true, false) as Button
+	var mob_ars_btn := hud_controller.find_child("MobileArsenalButton", true, false) as Button
+	var mode_card := hud_controller.find_child("ModeCard", true, false) as Control
+	var start_overlay := hud_controller.get_node_or_null("Root/MobileStartOverlay") as Control
+	if not _assert(pc != null and touch_controls != null and mob_mode_btn != null and mob_ars_btn != null and mode_card != null and start_overlay != null, "Mobile fix UI nodes present (ActionBar buttons, ModeCard, MobileStartOverlay)"):
+		return
+
+	pc.call("set_touch_mode", true)
+	var orig_size: Vector2i = root.size
+	for res in [Vector2i(844, 390), Vector2i(1180, 820)]:
+		root.size = res
+		if hud_controller.has_method("_apply_responsive_layout"):
+			hud_controller.call("_apply_responsive_layout")
+		await _step_frames(2, 3)
+		var m_rect := mob_mode_btn.get_global_rect()
+		var a_rect := mob_ars_btn.get_global_rect()
+		var vis_ok := mob_mode_btn.visible and mob_ars_btn.visible
+		var size_ok := m_rect.size.x >= 72.0 and m_rect.size.y >= 28.0 and a_rect.size.x >= 72.0 and a_rect.size.y >= 28.0
+		_assert(vis_ok and size_ok, "MobileActionBar visible & sized >=72x28 at %dx%d (mode=%s, ars=%s)" % [res.x, res.y, str(m_rect.size), str(a_rect.size)])
+
+		# ScreenTouch press inside MobileModeButton must NOT trigger TouchControls movement/aim sticks
+		var tap := InputEventScreenTouch.new()
+		tap.index = 9
+		tap.pressed = true
+		tap.position = m_rect.get_center()
+		touch_controls.call("_input", tap)
+		await _step_frames(2, 1)
+		var move_idx: int = int(touch_controls.get("_move_touch_idx"))
+		var aim_idx: int = int(touch_controls.get("_aim_touch_idx"))
+		_assert(move_idx != 9 and aim_idx != 9, "TouchControls ignores ScreenTouch inside MobileModeButton at %dx%d" % [res.x, res.y])
+
+	# ModeSelectOverlay scaled global rect fits strictly inside 844x390
+	root.size = Vector2i(844, 390)
+	if hud_controller.has_method("_apply_responsive_layout"):
+		hud_controller.call("_apply_responsive_layout")
+	hud_controller.call("open_mode_select")
+	await _step_frames(2, 4)
+	var scaled_rect := Rect2(mode_card.global_position, mode_card.size * mode_card.scale)
+	var active_vp := hud_controller.get_viewport().get_visible_rect().size
+	var fits_vp := scaled_rect.position.x >= -1.0 and scaled_rect.position.y >= -1.0 and scaled_rect.end.x <= active_vp.x + 1.0 and scaled_rect.end.y <= active_vp.y + 1.0
+	var card_cnt: int = int(hud_controller.call("get_mode_card_count"))
+	_assert(fits_vp and card_cnt == 4, "ModeSelectOverlay fits strictly inside viewport %s (rect=%s, cards=%d)" % [str(active_vp), str(scaled_rect), card_cnt])
+	hud_controller.call("close_mode_select")
+
+	# MobileStartOverlay contains 2v2, 3v3, 4v4, 5v5 buttons and TAP TO PLAY
+	var start_btns: Array[Node] = []
+	_find_all_of_class(start_overlay, "Button", start_btns)
+	var seen_2 := false
+	var seen_3 := false
+	var seen_4 := false
+	var seen_5 := false
+	var seen_play := false
+	for b in start_btns:
+		var t := (b as Button).text.to_upper()
+		if "2V2" in t: seen_2 = true
+		if "3V3" in t: seen_3 = true
+		if "4V4" in t: seen_4 = true
+		if "5V5" in t: seen_5 = true
+		if "TAP TO PLAY" in t: seen_play = true
+	_assert(seen_2 and seen_3 and seen_4 and seen_5 and seen_play, "MobileStartOverlay has 2v2/3v3/4v4/5v5 buttons and TAP TO PLAY (2=%s 3=%s 4=%s 5=%s play=%s)" % [str(seen_2), str(seen_3), str(seen_4), str(seen_5), str(seen_play)])
+
+	root.size = orig_size
 
 
 func _finish() -> void:

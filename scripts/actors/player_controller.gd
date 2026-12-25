@@ -257,11 +257,7 @@ func _is_suppressed_mouse_event(event: InputEvent) -> bool:
 
 
 func _should_start_in_touch_mode() -> bool:
-	if GameConstants.is_touch_preview_requested():
-		return true
-	if GameConstants.is_mobile_platform():
-		return true
-	if DisplayServer.is_touchscreen_available():
+	if GameConstants.is_touch_device() or GameConstants.is_touch_preview_requested():
 		return true
 	if OS.has_feature("web") and Engine.has_singleton("JavaScriptBridge"):
 		var res: Variant = JavaScriptBridge.eval("window.location.search.indexOf('touch=1') !== -1")

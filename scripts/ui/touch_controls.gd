@@ -9,6 +9,7 @@ const AIM_MANUAL_THRESHOLD := 0.30
 var _player_controller: Node = null
 var _player_unit: Node = null
 var _controls_enabled: bool = true
+var _blocked_rects_provider: Callable = Callable()
 
 var _safe_left: float = 0.0
 var _safe_top: float = 0.0
@@ -101,6 +102,10 @@ func set_controls_enabled(enabled: bool) -> void:
 	queue_redraw()
 
 
+func set_blocked_rects_provider(cb: Callable) -> void:
+	_blocked_rects_provider = cb
+
+
 func _recompute_layout() -> void:
 	var s := size
 	if s.x <= 10.0 or s.y <= 10.0:
@@ -159,6 +164,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_touch_down(idx: int, p: Vector2) -> void:
+	# 0. Never steal taps targeting interactive HUD buttons
+	if _blocked_rects_provider.is_valid():
+		var blocked_rects: Variant = _blocked_rects_provider.call()
+		if blocked_rects is Array:
+			for raw_r in blocked_rects:
+				if raw_r is Rect2 and (raw_r as Rect2).grow(6.0).has_point(p):
+					return
+
 	# 1. Right-thumb ergonomic buttons take top priority (independent multi-touch)
 	if p.distance_to(_dash_center) <= _dash_radius + 12.0 and _dash_touch_idx == -1:
 		_dash_touch_idx = idx
@@ -184,7 +197,7 @@ func _handle_touch_down(idx: int, p: Vector2) -> void:
 	var s := size
 	if s.x <= 10.0:
 		return
-	var top_guard := maxf(90.0, _safe_top + 76.0)
+	var top_guard := maxf(92.0, _safe_top + 82.0) if _is_phone else maxf(120.0, _safe_top + 108.0)
 	var bottom_guard := s.y - _safe_bottom
 	if p.y <= top_guard or p.y >= bottom_guard:
 		return

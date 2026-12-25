@@ -17,6 +17,79 @@ echo "==> Exporting Web release..."
 "$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
 rm -f build/web/*.import
 
+echo "==> Patching build/web/index.service.worker.js (skipWaiting + clients.claim + network-first)..."
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+sw_path = Path("build/web/index.service.worker.js")
+text = sw_path.read_text(encoding="utf-8")
+
+# Preserve Godot's generated constants while making install/activate take over immediately.
+install_pat = r"self\.addEventListener\('install',\s*\(event\)\s*=>\s*\{[\s\S]*?\n\}\);"
+install_rep = """self.addEventListener('install', (event) => {
+	self.skipWaiting();
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CACHED_FILES)));
+});"""
+text, n_install = re.subn(install_pat, install_rep, text, count=1)
+assert n_install == 1, f"Expected 1 install listener, matched {n_install}"
+
+activate_pat = r"self\.addEventListener\('activate',\s*\(event\)\s*=>\s*\{[\s\S]*?\n\}\);"
+activate_rep = """self.addEventListener('activate', (event) => {
+	event.waitUntil(caches.keys().then(
+		function (keys) {
+			// Remove old caches.
+			return Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)));
+		}
+	).then(function () {
+		// Enable navigation preload if available.
+		return ('navigationPreload' in self.registration) ? self.registration.navigationPreload.enable() : Promise.resolve();
+	}).then(function () {
+		return self.clients.claim();
+	}));
+});"""
+text, n_activate = re.subn(activate_pat, activate_rep, text, count=1)
+assert n_activate == 1, f"Expected 1 activate listener, matched {n_activate}"
+
+# Replace fetch handler body with network-first + cache fallback so online players always get the latest build.
+fetch_pat = r"if \(isNavigate \|\| isCacheable\) \{[\s\S]*?\n\t\t\} else if \(ENSURE_CROSSORIGIN_ISOLATION_HEADERS\)"
+fetch_rep = """if (isNavigate || isCacheable) {
+			event.respondWith((async () => {
+				const cache = await caches.open(CACHE_NAME);
+				try {
+					let response = await event.preloadResponse;
+					if (response == null) {
+						response = await self.fetch(event.request, { cache: 'no-cache' });
+					}
+					if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
+						response = ensureCrossOriginIsolationHeaders(response);
+					}
+					if (response && response.ok && isCacheable) {
+						cache.put(event.request, response.clone());
+					}
+					return response;
+				} catch (e) {
+					let cached = await cache.match(event.request);
+					if (cached != null) {
+						if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS) {
+							cached = ensureCrossOriginIsolationHeaders(cached);
+						}
+						return cached;
+					}
+					if (isNavigate) {
+						return caches.match(OFFLINE_URL);
+					}
+					throw e;
+				}
+			})());
+		} else if (ENSURE_CROSSORIGIN_ISOLATION_HEADERS)"""
+text, n_fetch = re.subn(fetch_pat, fetch_rep, text, count=1)
+assert n_fetch == 1, f"Expected 1 fetch branch, matched {n_fetch}"
+
+sw_path.write_text(text, encoding="utf-8")
+print("Patched index.service.worker.js OK")
+PY
+
 echo "==> Writing build/web/vercel.json..."
 cat > build/web/vercel.json <<'EOF'
 {
@@ -28,20 +101,20 @@ cat > build/web/vercel.json <<'EOF'
       "source": "/(.*)\\.wasm",
       "headers": [
         { "key": "Content-Type", "value": "application/wasm" },
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
     },
     {
       "source": "/(.*)\\.pck",
       "headers": [
         { "key": "Content-Type", "value": "application/octet-stream" },
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
     },
     {
       "source": "/(.*)\\.js",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600" }
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
     },
     {
