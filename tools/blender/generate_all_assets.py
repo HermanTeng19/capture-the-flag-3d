@@ -8,6 +8,7 @@ Runs all procedural generators in order:
   4. gen_arena.py      -> 16 arena/stadium/foliage GLBs
   5. gen_characters.py -> 2 player/AI character GLBs
   6. gen_pickups.py    -> 2 pickup GLBs (health bottle, super star)
+  7. gen_weapons.py    -> 4 tiered paintball weapon GLBs
 
 Usage:
   /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/generate_all_assets.py
@@ -30,6 +31,7 @@ import gen_characters
 import gen_pickups
 import gen_props
 import gen_textures
+import gen_weapons
 
 
 def main() -> None:
@@ -61,12 +63,17 @@ def main() -> None:
     for p in characters:
         print(f"  + {p.name} ({p.stat().st_size:,} bytes)")
 
-    print("=== [6/6] Generating Pickups ===")
+    print("=== [6/7] Generating Pickups ===")
     pickups = gen_pickups.generate_all_pickups()
     for p in pickups:
         print(f"  + {p.name} ({p.stat().st_size:,} bytes)")
 
-    all_glbs = bunkers + props + arena + characters + pickups
+    print("=== [7/7] Generating Tiered Paintball Weapons ===")
+    weapons = gen_weapons.generate_all_weapons()
+    for p in weapons:
+        print(f"  + {p.name} ({p.stat().st_size:,} bytes)")
+
+    all_glbs = bunkers + props + arena + characters + pickups + weapons
     elapsed = time.perf_counter() - t0
     print(f"=== COMPLETE in {elapsed:.2f}s: {len(textures)} textures, {len(all_glbs)} GLBs ===")
 

@@ -11,6 +11,7 @@ signal combatant_tagged(victim_name: String, victim_team: int, attacker_name: St
 signal player_respawn_updated(is_respawning: bool, time_remaining: float)
 signal banner_event(message: String, accent_variant: Variant)
 signal match_ended(winner_team: int, azure_score: int, crimson_score: int)
+signal progression_updated(snapshot: Dictionary)
 
 const SCENE_ARENA := "res://scenes/arena/arena.tscn"
 const SCENE_FLAG := "res://scenes/arena/flag.tscn"
@@ -27,6 +28,7 @@ var camera_rig: CameraRig
 var splatter_pool: Node3D
 var projectile_pool: Node3D
 var pickup_manager: PickupManager
+var progression: ProgressionManager
 var hud_controller: CanvasLayer
 
 var bases: Dictionary = {} # team -> BasePedestal
@@ -106,6 +108,10 @@ func bootstrap_match() -> void:
 	# Bases & flags
 	_spawn_bases_and_flags()
 
+	# Player win-reward weapon progression
+	progression = ProgressionManager.new()
+	progression.load_progress()
+
 	# Pickups (Health Bottles + randomized Super Stars)
 	pickup_manager = parent_root.get_node_or_null("PickupManager") as PickupManager
 	if pickup_manager == null:
@@ -119,6 +125,7 @@ func bootstrap_match() -> void:
 
 	# Bind CameraRig to human player
 	if human_player != null:
+		human_player.equip_weapon(progression.equipped_weapon_id)
 		camera_rig.set_target(human_player, true)
 		var pc := human_player.get_node_or_null("PlayerController") as PlayerController
 		if pc != null:
@@ -145,6 +152,8 @@ func bootstrap_match() -> void:
 	_emit_flag_state(GameConstants.Team.AZURE)
 	_emit_flag_state(GameConstants.Team.CRIMSON)
 	player_respawn_updated.emit(false, 0.0)
+	if progression != null:
+		progression_updated.emit(progression.get_snapshot())
 
 
 func _process(delta: float) -> void:
@@ -270,9 +279,11 @@ func restart_match() -> void:
 		if f != null:
 			f.return_to_base("restart", true)
 
-	# Respawn all combatants at original slots
+	# Respawn all combatants at original slots (preserving player's unlocked & equipped weapon)
 	for unit in azure_units:
 		if is_instance_valid(unit):
+			if unit == human_player and progression != null:
+				unit.equip_weapon(progression.equipped_weapon_id)
 			unit.reset_for_match(unit.spawn_position)
 			_set_unit_control_enabled(unit, true)
 	for unit in crimson_units:
@@ -293,6 +304,8 @@ func restart_match() -> void:
 	_emit_flag_state(GameConstants.Team.AZURE)
 	_emit_flag_state(GameConstants.Team.CRIMSON)
 	player_respawn_updated.emit(false, 0.0)
+	if progression != null:
+		progression_updated.emit(progression.get_snapshot())
 
 
 func get_minimap_snapshot() -> Dictionary:
@@ -380,6 +393,45 @@ func get_respawn_remaining(unit: Combatant) -> float:
 
 func get_pickup_manager() -> PickupManager:
 	return pickup_manager
+
+
+func get_progression_manager() -> ProgressionManager:
+	return progression
+
+
+func get_progression_snapshot() -> Dictionary:
+	if progression != null:
+		return progression.get_snapshot()
+	return {
+		"total_wins": 0,
+		"unlocked": ["starter_carbine"],
+		"equipped": "starter_carbine",
+		"newly_unlocked": [],
+	}
+
+
+func try_select_player_weapon(p_weapon_id: String) -> bool:
+	if progression == null:
+		return false
+	var wcfg := GameConstants.get_weapon_config(p_weapon_id)
+	if not progression.is_weapon_unlocked(p_weapon_id):
+		if AudioManager.has_method("play_weapon_locked"):
+			AudioManager.call("play_weapon_locked")
+		var req := int(wcfg.get("unlock_wins", 1))
+		var wname := str(wcfg.get("name", p_weapon_id)).to_upper()
+		banner_event.emit("LOCKED — WIN %d MATCH(ES) FOR %s" % [req, wname], Color("#94A3B8"))
+		return false
+	if not progression.equip_weapon(p_weapon_id):
+		return false
+	if human_player != null and is_instance_valid(human_player):
+		human_player.equip_weapon(p_weapon_id)
+	AudioManager.play_ui_click()
+	var eq_name := str(wcfg.get("name", p_weapon_id)).to_upper()
+	var eq_summary := str(wcfg.get("stat_summary", ""))
+	var eq_accent: Color = wcfg.get("accent_color", Color("#22D3EE"))
+	banner_event.emit("EQUIPPED: %s — %s" % [eq_name, eq_summary], eq_accent)
+	progression_updated.emit(progression.get_snapshot())
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -596,6 +648,18 @@ func _end_match(winner_team: int) -> void:
 		_set_unit_control_enabled(u, false)
 	for u in crimson_units:
 		_set_unit_control_enabled(u, false)
+
+	if progression != null:
+		progression.last_newly_unlocked.clear()
+		if progression.unlocks_enforced and winner_team == GameConstants.Team.AZURE:
+			var newly := progression.record_victory()
+			if not newly.is_empty():
+				if AudioManager.has_method("play_weapon_unlock"):
+					AudioManager.call("play_weapon_unlock")
+				for wid in newly:
+					var wname := str(GameConstants.get_weapon_config(wid).get("name", wid)).to_upper()
+					banner_event.emit("★ UNLOCKED: %s! ★" % wname, Color("#FACC15"))
+		progression_updated.emit(progression.get_snapshot())
 
 	var human_won := (winner_team == GameConstants.Team.AZURE)
 	AudioManager.play_match_end(human_won)

@@ -59,14 +59,28 @@ var _mobile_start_pending: bool = false
 @onready var _dash_status_label: Label = $Root/BottomLeft/StatusCard/VBox/BottomRow/DashColumn/DashHeader/DashState
 @onready var _ammo_value_label: Label = $Root/BottomLeft/StatusCard/VBox/BottomRow/AmmoColumn/AmmoValue
 @onready var _ammo_state_label: Label = $Root/BottomLeft/StatusCard/VBox/BottomRow/AmmoColumn/AmmoLabel
+@onready var _weapon_dot: ColorRect = $Root/BottomLeft/StatusCard/VBox/WeaponRow/WeaponDot
+@onready var _weapon_badge_label: Label = $Root/BottomLeft/StatusCard/VBox/WeaponRow/WeaponBadgeLabel
+@onready var _arsenal_btn: Button = $Root/BottomLeft/StatusCard/VBox/WeaponRow/ArsenalButton
 
 @onready var _respawn_banner: PanelContainer = $Root/RespawnBanner
 @onready var _respawn_sub_label: Label = $Root/RespawnBanner/VBox/RespawnTimeLabel
 @onready var _respawn_progress: ColorRect = $Root/RespawnBanner/VBox/ProgressTrack/ProgressFill
 
+@onready var _arsenal_overlay: Control = $Root/ArsenalOverlay
+@onready var _arsenal_card: PanelContainer = $Root/ArsenalOverlay/ArsenalCard
+@onready var _arsenal_wins_label: Label = $Root/ArsenalOverlay/ArsenalCard/VBox/HeaderRow/ArsenalWinsLabel
+@onready var _arsenal_grid: GridContainer = $Root/ArsenalOverlay/ArsenalCard/VBox/ArsenalGrid
+@onready var _arsenal_close_btn: Button = $Root/ArsenalOverlay/ArsenalCard/VBox/CloseArsenalButton
+
 @onready var _match_end_overlay: Control = $Root/MatchEndOverlay
+@onready var _end_card: PanelContainer = $Root/MatchEndOverlay/EndCard
 @onready var _match_end_title: Label = $Root/MatchEndOverlay/EndCard/VBox/EndTitle
-@onready var _match_end_score: Label = $Root/MatchEndOverlay/EndCard/VBox/FinalScore
+@onready var _match_end_score: Label = $Root/MatchEndOverlay/EndCard/VBox/ScoreWinsRow/FinalScore
+@onready var _end_wins_label: Label = $Root/MatchEndOverlay/EndCard/VBox/ScoreWinsRow/WinsBadge/EndWinsLabel
+@onready var _unlock_banner: PanelContainer = $Root/MatchEndOverlay/EndCard/VBox/UnlockBanner
+@onready var _unlock_label: Label = $Root/MatchEndOverlay/EndCard/VBox/UnlockBanner/UnlockLabel
+@onready var _weapon_grid: GridContainer = $Root/MatchEndOverlay/EndCard/VBox/WeaponGrid
 @onready var _match_end_accent: ColorRect = $Root/MatchEndOverlay/EndCard/VBox/EndAccent
 @onready var _play_again_btn: Button = $Root/MatchEndOverlay/EndCard/VBox/PlayAgainButton
 
@@ -76,6 +90,12 @@ var _mobile_start_pending: bool = false
 @onready var _mobile_start_btn: Button = $Root/MobileStartOverlay/StartButton
 
 var _connected_signals: Array[Dictionary] = []
+var _last_progression_snapshot: Dictionary = {
+	"total_wins": 0,
+	"unlocked": ["starter_carbine"],
+	"equipped": "starter_carbine",
+	"newly_unlocked": [],
+}
 
 
 func _ready() -> void:
@@ -83,6 +103,10 @@ func _ready() -> void:
 	_event_ticker.modulate.a = 0.0
 	_respawn_banner.visible = false
 	_match_end_overlay.visible = false
+	if _arsenal_overlay != null:
+		_arsenal_overlay.visible = false
+	if _unlock_banner != null:
+		_unlock_banner.visible = false
 	if _rotate_overlay != null:
 		_rotate_overlay.visible = false
 	if _touch_controls != null:
@@ -112,10 +136,16 @@ func _ready() -> void:
 
 	if _play_again_btn != null and not _play_again_btn.pressed.is_connected(_on_play_again_pressed):
 		_play_again_btn.pressed.connect(_on_play_again_pressed)
+	if _arsenal_btn != null and not _arsenal_btn.pressed.is_connected(_on_arsenal_btn_pressed):
+		_arsenal_btn.pressed.connect(_on_arsenal_btn_pressed)
+	if _arsenal_close_btn != null and not _arsenal_close_btn.pressed.is_connected(close_arsenal):
+		_arsenal_close_btn.pressed.connect(close_arsenal)
 	if _rotate_continue_btn != null and not _rotate_continue_btn.pressed.is_connected(_on_rotate_continue_pressed):
 		_rotate_continue_btn.pressed.connect(_on_rotate_continue_pressed)
 	if _mobile_start_btn != null and not _mobile_start_btn.pressed.is_connected(_on_mobile_start_pressed):
 		_mobile_start_btn.pressed.connect(_on_mobile_start_pressed)
+
+	_rebuild_weapon_ui(_last_progression_snapshot)
 
 	var vp := get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_apply_responsive_layout):
@@ -130,16 +160,21 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _match_ended or _match_end_overlay == null or not _match_end_overlay.visible:
-		return
 	if event is InputEventKey:
 		var key_ev := event as InputEventKey
 		if key_ev.pressed and not key_ev.echo:
-			if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
-				_on_play_again_pressed()
-				var vp := get_viewport()
-				if vp != null:
-					vp.set_input_as_handled()
+			if key_ev.keycode == KEY_ESCAPE and is_arsenal_open():
+				close_arsenal()
+				var vp_esc := get_viewport()
+				if vp_esc != null:
+					vp_esc.set_input_as_handled()
+				return
+			if _match_ended and _match_end_overlay != null and _match_end_overlay.visible:
+				if key_ev.keycode == KEY_ENTER or key_ev.keycode == KEY_KP_ENTER or key_ev.keycode == KEY_SPACE:
+					_on_play_again_pressed()
+					var vp := get_viewport()
+					if vp != null:
+						vp.set_input_as_handled()
 
 
 func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) -> void:
@@ -149,6 +184,8 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 	_match_ended = false
 	_is_respawning = false
 	_match_end_overlay.visible = false
+	if _arsenal_overlay != null:
+		_arsenal_overlay.visible = false
 	_respawn_banner.visible = false
 	_event_ticker.visible = false
 	_event_ticker.modulate.a = 0.0
@@ -172,12 +209,18 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 		_connect_defensive(_game_manager, &"player_respawn_updated", _on_player_respawn_updated)
 		_connect_defensive(_game_manager, &"banner_event", _on_banner_event)
 		_connect_defensive(_game_manager, &"match_ended", _on_match_ended)
+		_connect_defensive(_game_manager, &"progression_updated", _on_progression_updated)
+		if _game_manager.has_method("get_progression_snapshot"):
+			var snap: Variant = _game_manager.call("get_progression_snapshot")
+			if snap is Dictionary:
+				_last_progression_snapshot = snap
 
 	if is_instance_valid(_player_unit):
 		_connect_defensive(_player_unit, &"health_changed", _on_health_changed)
 		_connect_defensive(_player_unit, &"ammo_changed", _on_ammo_changed)
 		_connect_defensive(_player_unit, &"dash_cooldown_changed", _on_dash_cooldown_changed)
 		_connect_defensive(_player_unit, &"star_shield_updated", _on_star_shield_updated)
+		_connect_defensive(_player_unit, &"weapon_changed", _on_weapon_changed)
 		var pc: Node = _player_unit.get_node_or_null("PlayerController")
 		_player_controller = pc
 		if is_instance_valid(pc):
@@ -202,6 +245,7 @@ func bind_game(game_manager: Node, player_unit: Node, bunker_footprints: Array) 
 	_lag_health_ratio = 1.0
 	_update_ammo_display(GameConstants.MAX_AMMO, GameConstants.MAX_AMMO, false)
 	_update_dash_display(1.0)
+	_rebuild_weapon_ui(_last_progression_snapshot)
 	_apply_responsive_layout()
 
 
@@ -312,6 +356,8 @@ func _on_match_ended(winner_team: int, azure_score: int, crimson_score: int) -> 
 	_star_shield_active = false
 	if _star_shield_banner != null:
 		_star_shield_banner.visible = false
+	if _arsenal_overlay != null:
+		_arsenal_overlay.visible = false
 	_match_end_overlay.visible = true
 	_match_end_score.text = "AZURE  %d  —  %d  CRIMSON" % [azure_score, crimson_score]
 
@@ -327,6 +373,13 @@ func _on_match_ended(winner_team: int, azure_score: int, crimson_score: int) -> 
 		_match_end_title.text = "DRAW!"
 		_match_end_title.add_theme_color_override("font_color", GameConstants.COLOR_NEUTRAL_YELLOW)
 		_match_end_accent.color = GameConstants.COLOR_NEUTRAL_YELLOW
+
+	if is_instance_valid(_game_manager) and _game_manager.has_method("get_progression_snapshot"):
+		var snap: Variant = _game_manager.call("get_progression_snapshot")
+		if snap is Dictionary:
+			_last_progression_snapshot = snap
+	_rebuild_weapon_ui(_last_progression_snapshot)
+	_apply_responsive_layout()
 
 	_match_end_overlay.modulate.a = 0.0
 	var tw := create_tween()
@@ -515,6 +568,7 @@ func _apply_responsive_layout() -> void:
 			_bottom_left.alignment = BoxContainer.ALIGNMENT_END
 			if _star_shield_banner != null and _status_card != null:
 				_bottom_left.move_child(_star_shield_banner, 0)
+		_layout_weapon_modals(vp_size)
 		_update_touch_controls_enabled()
 		return
 
@@ -563,7 +617,47 @@ func _apply_responsive_layout() -> void:
 		_top_right.offset_top = safe_t + (6.0 if is_phone else 14.0)
 		_top_right.offset_bottom = _top_right.offset_top + 176.0
 
+	_layout_weapon_modals(vp_size)
 	_update_touch_controls_enabled()
+
+
+func _layout_weapon_modals(vp_size: Vector2) -> void:
+	var use_2x2 := vp_size.x < 960.0
+	var cols := 2 if use_2x2 else 4
+	if _weapon_grid != null:
+		_weapon_grid.columns = cols
+	if _arsenal_grid != null:
+		_arsenal_grid.columns = cols
+	if _end_card != null:
+		var card_scale := 0.84 if vp_size.x < 960.0 else 1.0
+		if use_2x2:
+			_end_card.offset_left = -210.0
+			_end_card.offset_right = 210.0
+			_end_card.offset_top = -230.0
+			_end_card.offset_bottom = 230.0
+			_end_card.pivot_offset = Vector2(210.0, 230.0)
+		else:
+			_end_card.offset_left = -386.0
+			_end_card.offset_right = 386.0
+			_end_card.offset_top = -205.0
+			_end_card.offset_bottom = 205.0
+			_end_card.pivot_offset = Vector2(386.0, 205.0)
+		_end_card.scale = Vector2(card_scale, card_scale)
+	if _arsenal_card != null:
+		var a_scale := 0.84 if vp_size.x < 960.0 else 1.0
+		if use_2x2:
+			_arsenal_card.offset_left = -210.0
+			_arsenal_card.offset_right = 210.0
+			_arsenal_card.offset_top = -188.0
+			_arsenal_card.offset_bottom = 188.0
+			_arsenal_card.pivot_offset = Vector2(210.0, 188.0)
+		else:
+			_arsenal_card.offset_left = -380.0
+			_arsenal_card.offset_right = 380.0
+			_arsenal_card.offset_top = -155.0
+			_arsenal_card.offset_bottom = 155.0
+			_arsenal_card.pivot_offset = Vector2(380.0, 155.0)
+		_arsenal_card.scale = Vector2(a_scale, a_scale)
 
 
 func _update_touch_controls_enabled() -> void:
@@ -571,10 +665,214 @@ func _update_touch_controls_enabled() -> void:
 		return
 	var blocked := (
 		_match_ended
+		or is_arsenal_open()
 		or (_rotate_overlay != null and _rotate_overlay.visible)
 		or (_mobile_start_overlay != null and _mobile_start_overlay.visible)
 	)
 	_touch_controls.set_controls_enabled(_is_touch_mode and not blocked)
+
+
+func open_arsenal() -> void:
+	if _arsenal_overlay == null or _match_ended:
+		return
+	if is_instance_valid(_game_manager) and _game_manager.has_method("get_progression_snapshot"):
+		var snap: Variant = _game_manager.call("get_progression_snapshot")
+		if snap is Dictionary:
+			_last_progression_snapshot = snap
+	_rebuild_weapon_ui(_last_progression_snapshot)
+	var vp := get_viewport()
+	if vp != null:
+		_layout_weapon_modals(vp.get_visible_rect().size)
+	_arsenal_overlay.visible = true
+	_update_touch_controls_enabled()
+
+
+func close_arsenal() -> void:
+	if _arsenal_overlay != null and _arsenal_overlay.visible:
+		AudioManager.play_ui_click()
+		_arsenal_overlay.visible = false
+		_update_touch_controls_enabled()
+
+
+func is_arsenal_open() -> bool:
+	return _arsenal_overlay != null and _arsenal_overlay.visible
+
+
+func get_weapon_card_count() -> int:
+	return _weapon_grid.get_child_count() if _weapon_grid != null else 0
+
+
+func _on_arsenal_btn_pressed() -> void:
+	AudioManager.play_ui_click()
+	if is_arsenal_open():
+		close_arsenal()
+	else:
+		open_arsenal()
+
+
+func _on_progression_updated(snapshot: Dictionary) -> void:
+	_last_progression_snapshot = snapshot.duplicate(true)
+	_rebuild_weapon_ui(_last_progression_snapshot)
+
+
+func _on_weapon_changed(weapon_id: String, weapon_cfg: Dictionary) -> void:
+	var short_name := str(weapon_cfg.get("short_name", weapon_id.to_upper()))
+	var accent: Color = weapon_cfg.get("accent_color", Color("#38BDF8"))
+	if _weapon_badge_label != null:
+		_weapon_badge_label.text = short_name
+		_weapon_badge_label.add_theme_color_override("font_color", accent)
+	if _weapon_dot != null:
+		_weapon_dot.color = accent
+	_last_progression_snapshot["equipped"] = weapon_id
+	_rebuild_weapon_ui(_last_progression_snapshot)
+
+
+func _rebuild_weapon_ui(snapshot: Dictionary) -> void:
+	var wins := int(snapshot.get("total_wins", 0))
+	var unlocked: Array = snapshot.get("unlocked", ["starter_carbine"])
+	var equipped := str(snapshot.get("equipped", "starter_carbine"))
+	var newly: Array = snapshot.get("newly_unlocked", [])
+	var unlocks_enforced := bool(snapshot.get("unlocks_enforced", GameConstants.WEAPON_UNLOCKS_ENFORCED))
+
+	if _end_wins_label != null:
+		if unlocks_enforced:
+			_end_wins_label.text = "WINS: %d" % wins
+			_end_wins_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.25, 1.0))
+		else:
+			_end_wins_label.text = "FREE TEST MODE • PRESS 1–4 TO SWAP"
+			_end_wins_label.add_theme_color_override("font_color", Color("#22D3EE"))
+	if _arsenal_wins_label != null:
+		if unlocks_enforced:
+			_arsenal_wins_label.text = "WINS: %d" % wins
+			_arsenal_wins_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.25, 1.0))
+		else:
+			_arsenal_wins_label.text = "FREE TEST MODE • PRESS 1–4 TO SWAP"
+			_arsenal_wins_label.add_theme_color_override("font_color", Color("#22D3EE"))
+
+	var eq_cfg := GameConstants.get_weapon_config(equipped)
+	if _weapon_badge_label != null:
+		var eq_accent: Color = eq_cfg.get("accent_color", Color("#38BDF8"))
+		_weapon_badge_label.text = str(eq_cfg.get("short_name", "T1 CARBINE"))
+		_weapon_badge_label.add_theme_color_override("font_color", eq_accent)
+		if _weapon_dot != null:
+			_weapon_dot.color = eq_accent
+
+	if _unlock_banner != null and _unlock_label != null:
+		if unlocks_enforced and not newly.is_empty():
+			var names: PackedStringArray = []
+			for nid in newly:
+				var ncfg := GameConstants.get_weapon_config(str(nid))
+				names.append(str(ncfg.get("name", str(nid))).to_upper())
+			_unlock_label.text = "★ NEW WEAPON UNLOCKED: %s! ★" % ", ".join(names)
+			_unlock_banner.visible = true
+		else:
+			_unlock_banner.visible = false
+
+	_populate_weapon_grid(_weapon_grid, unlocked, equipped, unlocks_enforced)
+	_populate_weapon_grid(_arsenal_grid, unlocked, equipped, unlocks_enforced)
+
+
+func _populate_weapon_grid(grid: GridContainer, unlocked: Array, equipped: String, unlocks_enforced: bool) -> void:
+	if grid == null:
+		return
+	for child in grid.get_children():
+		grid.remove_child(child)
+		child.queue_free()
+
+	for wid_str in GameConstants.WEAPON_ORDER:
+		var wid := str(wid_str)
+		var cfg := GameConstants.get_weapon_config(wid)
+		var is_unlocked := (not unlocks_enforced) or unlocked.has(wid) or int(cfg.get("unlock_wins", 0)) == 0
+		var is_equipped := wid == equipped
+		var accent: Color = cfg.get("accent_color", Color("#38BDF8"))
+		var tier := int(cfg.get("tier", 1))
+		var req_wins := int(cfg.get("unlock_wins", 0))
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(166, 128)
+		var card_sb := StyleBoxFlat.new()
+		card_sb.set_corner_radius_all(10)
+		card_sb.set_border_width_all(2 if is_equipped else 1)
+		card_sb.content_margin_left = 10
+		card_sb.content_margin_top = 8
+		card_sb.content_margin_right = 10
+		card_sb.content_margin_bottom = 8
+		if is_equipped:
+			card_sb.bg_color = Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.16, 0.96)
+			card_sb.border_color = accent
+		elif is_unlocked:
+			card_sb.bg_color = Color(0.08, 0.11, 0.16, 0.92)
+			card_sb.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+		else:
+			card_sb.bg_color = Color(0.05, 0.06, 0.09, 0.85)
+			card_sb.border_color = Color(1, 1, 1, 0.12)
+		card.add_theme_stylebox_override("panel", card_sb)
+
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 5)
+		card.add_child(vbox)
+
+		# Tier pill
+		var tier_lbl := Label.new()
+		tier_lbl.text = "TIER %d" % tier
+		tier_lbl.add_theme_font_size_override("font_size", 10)
+		tier_lbl.add_theme_color_override("font_color", accent if is_unlocked else Color(0.55, 0.60, 0.68))
+		vbox.add_child(tier_lbl)
+
+		# Weapon Name w/ [1]..[4] shortcut prefix
+		var name_lbl := Label.new()
+		name_lbl.text = "[%d] %s" % [tier, str(cfg.get("name", wid))]
+		name_lbl.add_theme_font_size_override("font_size", 13)
+		name_lbl.add_theme_color_override("font_color", Color("#F8FAFC") if is_unlocked else Color(0.58, 0.63, 0.70))
+		vbox.add_child(name_lbl)
+
+		# Stat Summary
+		var stat_lbl := Label.new()
+		stat_lbl.text = str(cfg.get("stat_summary", ""))
+		stat_lbl.add_theme_font_size_override("font_size", 10)
+		stat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stat_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stat_lbl.add_theme_color_override("font_color", Color(0.76, 0.84, 0.92) if is_unlocked else Color(0.42, 0.47, 0.54))
+		vbox.add_child(stat_lbl)
+
+		# Action button
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(0, 28)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 11)
+		var btn_sb := StyleBoxFlat.new()
+		btn_sb.set_corner_radius_all(6)
+		if is_equipped:
+			btn.text = "EQUIPPED ✓"
+			btn.disabled = true
+			btn_sb.bg_color = Color(accent.r * 0.25, accent.g * 0.25, accent.b * 0.28, 0.95)
+			btn_sb.border_color = accent
+			btn_sb.set_border_width_all(1)
+			btn.add_theme_color_override("font_disabled_color", accent)
+		elif is_unlocked:
+			btn.text = "SELECT"
+			btn_sb.bg_color = Color(0.10, 0.46, 0.88, 0.95)
+			btn_sb.border_color = accent
+			btn_sb.set_border_width_all(1)
+			btn.add_theme_color_override("font_color", Color.WHITE)
+		else:
+			btn.text = "LOCKED · %d %s" % [req_wins, "WIN" if req_wins == 1 else "WINS"]
+			btn_sb.bg_color = Color(0.12, 0.13, 0.16, 0.85)
+			btn_sb.border_color = Color(1, 1, 1, 0.14)
+			btn_sb.set_border_width_all(1)
+			btn.add_theme_color_override("font_color", Color(0.62, 0.66, 0.72))
+		btn.add_theme_stylebox_override("normal", btn_sb)
+		btn.add_theme_stylebox_override("hover", btn_sb)
+		btn.add_theme_stylebox_override("pressed", btn_sb)
+		btn.add_theme_stylebox_override("disabled", btn_sb)
+
+		var target_id := wid
+		btn.pressed.connect(func() -> void:
+			if is_instance_valid(_game_manager) and _game_manager.has_method("try_select_player_weapon"):
+				_game_manager.call("try_select_player_weapon", target_id)
+		)
+		vbox.add_child(btn)
+		grid.add_child(card)
 
 
 func _on_play_again_pressed() -> void:

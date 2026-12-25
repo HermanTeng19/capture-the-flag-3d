@@ -194,6 +194,22 @@ func _exit_tree() -> void:
 		_reticle_node.queue_free()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not input_enabled or _game_manager == null or not _game_manager.has_method("try_select_player_weapon"):
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			var idx := -1
+			match ke.physical_keycode:
+				KEY_1: idx = 0
+				KEY_2: idx = 1
+				KEY_3: idx = 2
+				KEY_4: idx = 3
+			if idx >= 0 and idx < GameConstants.WEAPON_ORDER.size():
+				_game_manager.call("try_select_player_weapon", GameConstants.WEAPON_ORDER[idx])
+
+
 func _input(event: InputEvent) -> void:
 	if not input_enabled:
 		return
@@ -626,4 +642,7 @@ func _build_world_reticle() -> void:
 
 func _on_player_fired(_muzzle_pos: Vector3, _aim_dir: Vector3) -> void:
 	if camera_rig != null and camera_rig.has_method("add_trauma"):
-		camera_rig.add_trauma(0.085)
+		var shake := 0.085
+		if combatant != null and not combatant.weapon_cfg.is_empty():
+			shake = float(combatant.weapon_cfg.get("camera_shake", 0.085))
+		camera_rig.add_trauma(shake)

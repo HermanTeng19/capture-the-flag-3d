@@ -14,6 +14,8 @@ var upper_body_pivot: Node3D
 var weapon_pivot: Node3D
 var muzzle_point: Node3D
 var flag_mount_point: Node3D
+var _default_muzzle_point: Node3D
+var _custom_weapon_root: Node3D
 
 var _upper_base_pos := Vector3(0.0, 0.86, 0.0)
 var _weapon_base_pos := Vector3(0.26, 0.19, -0.24)
@@ -43,6 +45,8 @@ func bind_model(root: Node3D) -> void:
 	upper_body_pivot = _find_node_recursive(model_root, "UpperBodyPivot") as Node3D
 	weapon_pivot = _find_node_recursive(model_root, "WeaponPivot") as Node3D
 	muzzle_point = _find_node_recursive(model_root, "MuzzlePoint") as Node3D
+	_default_muzzle_point = muzzle_point
+	_custom_weapon_root = null
 	flag_mount_point = _find_node_recursive(model_root, "FlagMountPoint") as Node3D
 
 	if upper_body_pivot != null:
@@ -56,6 +60,54 @@ func bind_model(root: Node3D) -> void:
 func set_fallback_anchors(muzzle: Node3D, flag_mount: Node3D) -> void:
 	_fallback_muzzle = muzzle
 	_fallback_flag_mount = flag_mount
+
+
+func equip_weapon_model(model_path: String) -> void:
+	if weapon_pivot == null or not is_instance_valid(weapon_pivot):
+		return
+
+	if _custom_weapon_root != null and is_instance_valid(_custom_weapon_root):
+		_custom_weapon_root.queue_free()
+		_custom_weapon_root = null
+
+	# Prune any freed mesh references before appending new weapon meshes
+	var valid_meshes: Array[MeshInstance3D] = []
+	for m in _meshes:
+		if is_instance_valid(m):
+			valid_meshes.append(m)
+	_meshes = valid_meshes
+
+	var loaded_custom := false
+	if not model_path.is_empty() and ResourceLoader.exists(model_path):
+		var packed := load(model_path) as PackedScene
+		if packed != null:
+			var inst := packed.instantiate() as Node3D
+			if inst != null:
+				inst.name = "CustomWeaponRoot"
+				_custom_weapon_root = inst
+				weapon_pivot.add_child(inst)
+				_set_visual_layer_and_collect_meshes(inst, GameConstants.VIS_LAYER_ACTORS_VFX)
+				if _flash_mat != null:
+					_apply_flash_overlay_recursive(inst)
+				var new_muzzle := _find_node_recursive(inst, "MuzzlePoint") as Node3D
+				muzzle_point = new_muzzle if new_muzzle != null else _default_muzzle_point
+				loaded_custom = true
+
+	# Toggle built-in marker/hopper visibility so custom GLB cleanly replaces it
+	for default_name in ["PaintballMarker", "PaintballHopper"]:
+		var n := weapon_pivot.get_node_or_null(default_name) as Node3D
+		if n != null:
+			n.visible = not loaded_custom
+
+	if not loaded_custom:
+		muzzle_point = _default_muzzle_point
+
+
+func _apply_flash_overlay_recursive(node: Node) -> void:
+	if node is MeshInstance3D and _flash_mat != null:
+		(node as MeshInstance3D).material_overlay = _flash_mat
+	for child in node.get_children():
+		_apply_flash_overlay_recursive(child)
 
 
 func get_muzzle_position() -> Vector3:

@@ -70,7 +70,19 @@ EXPECTED_GLBS: List[str] = [
     # Pickups (2)
     "pickup_health_bottle.glb",
     "pickup_super_star.glb",
+    # Weapons (4)
+    "weapon_t1_carbine.glb",
+    "weapon_t2_smg.glb",
+    "weapon_t3_shotgun.glb",
+    "weapon_t4_railgun.glb",
 ]
+
+WEAPON_GLBS: Set[str] = {
+    "weapon_t1_carbine.glb",
+    "weapon_t2_smg.glb",
+    "weapon_t3_shotgun.glb",
+    "weapon_t4_railgun.glb",
+}
 
 REQUIRED_CHARACTER_NODES: Set[str] = {
     "LegsPivot",
@@ -195,6 +207,11 @@ def check_glbs(errors: List[str]) -> None:
         if name.startswith("fence_segment_"):
             if "ChainlinkPanel" not in node_names:
                 errors.append(f"MISSING `ChainlinkPanel` node in {name}: found {sorted(node_names)}")
+
+        # Check MuzzlePoint in tiered weapon GLBs
+        if name in WEAPON_GLBS:
+            if "MuzzlePoint" not in node_names:
+                errors.append(f"MISSING `MuzzlePoint` node in {name}: found {sorted(node_names)}")
 
         # Check character hierarchy
         if name in ("player_azure.glb", "player_crimson.glb"):

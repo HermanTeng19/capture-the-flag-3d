@@ -161,6 +161,9 @@ func _run_all() -> void:
 	# 9. Mobile touch controls, hybrid input safety & responsive HUD layout
 	await _test_mobile_touch_and_hud(game_manager, human_player, hud_controller)
 
+	# 10. 4-tier Weapon Progression & Win-Reward Selector
+	await _test_weapon_progression(game_manager, flags, azure_bots, crimson_bots, human_player, projectile_pool, hud_controller)
+
 	main.queue_free()
 	await _step_frames(2, 1)
 	_finish()
@@ -821,6 +824,182 @@ func _test_mobile_touch_and_hud(game_manager: Node, human_player: Node3D, hud_co
 	root.size = orig_size
 	_assert(rot_vis_portrait, "Portrait viewport ratio shows RotateOverlay in TOUCH mode")
 	_assert(not rot_vis_landscape, "Landscape viewport hides RotateOverlay again")
+
+
+func _test_weapon_progression(
+	game_manager: Node,
+	flags: Array[Node],
+	azure_bots: Array[Node3D],
+	crimson_bots: Array[Node3D],
+	human_player: Node3D,
+	projectile_pool: Node,
+	hud_controller: Node
+) -> void:
+	var prog: Variant = game_manager.call("get_progression_manager") if game_manager.has_method("get_progression_manager") else null
+	if not _assert(prog != null, "ProgressionManager available via GameManager.get_progression_manager()"):
+		return
+
+	# Disable saving to disk so smoke test never mutates user save
+	prog.set("save_enabled", false)
+	prog.call("reset_progress")
+	game_manager.call("restart_match")
+	await _step_frames(6, 2)
+	_set_ai_enabled(azure_bots, false)
+	_set_ai_enabled(crimson_bots, false)
+	var pc := human_player.get_node_or_null("PlayerController")
+	if pc != null:
+		pc.call("set_touch_mode", false)
+
+	# 0. Production default has unlocks_enforced == true
+	var prod_snap: Dictionary = game_manager.call("get_progression_snapshot")
+	_assert(bool(prod_snap.get("unlocks_enforced", false)), "Production default has unlocks_enforced == true")
+
+	# 0b. Stage 1 Free Test Mode check (unlocks_enforced = false): all 4 guns unlocked immediately at 0 wins
+	prog.set("unlocks_enforced", false)
+	var s1_snap: Dictionary = game_manager.call("get_progression_snapshot")
+	_assert(not bool(s1_snap.get("unlocks_enforced", true)), "Free Test Mode sets unlocks_enforced == false")
+	_assert((s1_snap.get("unlocked", []) as Array).size() == 4, "Free Test Mode unlocks all 4 weapons immediately at 0 wins")
+	var s1_smg_ok: bool = bool(game_manager.call("try_select_player_weapon", "rapid_smg"))
+	var smg_cfg: Dictionary = human_player.get("weapon_cfg")
+	_assert(s1_smg_ok and int(human_player.get("max_ammo")) == 36 and is_equal_approx(float(smg_cfg.get("move_speed_mult", 1.0)), 1.06), "Stage 1 SMG selectable immediately (max_ammo=36, move_speed_mult=1.06)")
+	var s1_sg_ok: bool = bool(game_manager.call("try_select_player_weapon", "scatter_shotgun"))
+	projectile_pool.call("clear_all_projectiles")
+	await _step_frames(2, 1)
+	human_player.set("_fire_cooldown", 0.0)
+	human_player.call("try_fire")
+	await _step_frames(1, 1)
+	var s1_pellets := 0
+	var s1_proj_nodes: Array[Node] = []
+	_find_nodes_by_script_path(projectile_pool, "paintball_projectile.gd", s1_proj_nodes)
+	for ch in s1_proj_nodes:
+		if ch is Node3D and (ch as Node3D).visible:
+			s1_pellets += 1
+	_assert(s1_sg_ok and int(human_player.get("max_ammo")) == 10 and s1_pellets == 5, "Stage 1 Shotgun selectable immediately (max_ammo=10, 5 pellets fired, got %d)" % s1_pellets)
+	var s1_rail_ok: bool = bool(game_manager.call("try_select_player_weapon", "rail_sniper"))
+	var rail_cfg: Dictionary = human_player.get("weapon_cfg")
+	_assert(s1_rail_ok and is_equal_approx(float(rail_cfg.get("projectile_speed", 0.0)), 72.0) and is_equal_approx(float(rail_cfg.get("damage", 0.0)), 55.0), "Stage 1 Railgun tuned to 72 m/s & 55 DMG")
+
+	# Now switch to Stage 2 gating (unlocks_enforced = true) to keep win-reward progression verified
+	prog.set("unlocks_enforced", true)
+	prog.call("reset_progress")
+	game_manager.call("restart_match")
+	await _step_frames(6, 2)
+	_set_ai_enabled(azure_bots, false)
+	_set_ai_enabled(crimson_bots, false)
+
+	var team_azure: int = int(_gc.get("Team").get("AZURE"))
+	var team_crimson: int = int(_gc.get("Team").get("CRIMSON"))
+	var azure_flag: Node = null
+	var crimson_flag: Node = null
+	for f in flags:
+		var ft: int = int(_get_prop_or(f, "team", -1))
+		if ft == team_azure:
+			azure_flag = f
+		elif ft == team_crimson:
+			crimson_flag = f
+
+	# 1. Stage 2 start state: 0 wins, T1 unlocked, T2 locked
+	var snap0: Dictionary = game_manager.call("get_progression_snapshot")
+	var unlocked0: Array = snap0.get("unlocked", [])
+	_assert(int(snap0.get("total_wins", -1)) == 0, "Stage 2 progression starts with total_wins == 0")
+	_assert("starter_carbine" in unlocked0 and not ("rapid_smg" in unlocked0), "Stage 2 only starter_carbine unlocked at 0 wins")
+	_assert(not bool(game_manager.call("try_select_player_weapon", "rapid_smg")), "Stage 2 try_select_player_weapon('rapid_smg') returns false while locked")
+
+	# Helper loop for winning a match (3 Azure captures)
+	for win_num in range(1, 4):
+		if win_num > 1:
+			game_manager.call("restart_match")
+			await _step_frames(4, 2)
+			_set_ai_enabled(azure_bots, false)
+			_set_ai_enabled(crimson_bots, false)
+		for _cap in range(3):
+			if azure_flag != null and azure_flag.has_method("return_to_base"):
+				azure_flag.call("return_to_base")
+			if crimson_flag != null and crimson_flag.has_method("return_to_base"):
+				crimson_flag.call("return_to_base")
+			human_player.global_position = Vector3(22.0, 0.35, 0.0)
+			await _step_frames(5, 1)
+			human_player.global_position = Vector3(-22.0, 0.35, 0.0)
+			await _step_frames(5, 1)
+
+		var snap: Dictionary = game_manager.call("get_progression_snapshot")
+		var newly: Array = snap.get("newly_unlocked", [])
+		_assert(int(snap.get("total_wins", -1)) == win_num, "After Win %d, total_wins == %d (got %d)" % [win_num, win_num, int(snap.get("total_wins", -1))])
+
+		if win_num == 1:
+			_assert("rapid_smg" in newly, "Win 1 newly unlocks rapid_smg (newly=%s)" % str(newly))
+			var sel_smg: bool = bool(game_manager.call("try_select_player_weapon", "rapid_smg"))
+			await _step_frames(2, 2)
+			_assert(sel_smg and int(human_player.get("max_ammo")) == 36, "Equipping rapid_smg succeeds and sets max_ammo == 36 (got %d)" % int(human_player.get("max_ammo")))
+			var end_overlay := hud_controller.get_node_or_null("Root/MatchEndOverlay") as Control
+			var card_count: int = int(hud_controller.call("get_weapon_card_count")) if hud_controller.has_method("get_weapon_card_count") else 0
+			_assert(end_overlay != null and end_overlay.visible and card_count >= 4, "MatchEndOverlay visible with >=4 weapon reward cards (count=%d)" % card_count)
+		elif win_num == 2:
+			_assert("scatter_shotgun" in newly, "Win 2 newly unlocks scatter_shotgun (newly=%s)" % str(newly))
+			var sel_sg: bool = bool(game_manager.call("try_select_player_weapon", "scatter_shotgun"))
+			projectile_pool.call("clear_all_projectiles")
+			await _step_frames(2, 1)
+			human_player.set("_fire_cooldown", 0.0)
+			human_player.call("try_fire")
+			await _step_frames(1, 1)
+			var active_pellets := 0
+			var proj_nodes: Array[Node] = []
+			_find_nodes_by_script_path(projectile_pool, "paintball_projectile.gd", proj_nodes)
+			for ch in proj_nodes:
+				if ch is Node3D and (ch as Node3D).visible:
+					active_pellets += 1
+			_assert(sel_sg and active_pellets == 5, "Scatter Shotgun fires 5 active pellets in a single shot (got %d)" % active_pellets)
+		elif win_num == 3:
+			_assert("rail_sniper" in newly, "Win 3 newly unlocks rail_sniper (newly=%s)" % str(newly))
+			var sel_rail: bool = bool(game_manager.call("try_select_player_weapon", "rail_sniper"))
+			_assert(sel_rail and str(human_player.get("weapon_id")) == "rail_sniper", "Equipping rail_sniper succeeds")
+
+	# 2. Railgun 2-shot KO check (55 dmg x 2 = 110 >= 100 HP)
+	game_manager.call("restart_match")
+	await _step_frames(4, 2)
+	_set_ai_enabled(azure_bots, false)
+	_set_ai_enabled(crimson_bots, false)
+	_assert(str(human_player.get("weapon_id")) == "rail_sniper", "restart_match() preserves equipped rail_sniper")
+	var snap_after: Dictionary = game_manager.call("get_progression_snapshot")
+	_assert((snap_after.get("unlocked", []) as Array).size() == 4, "restart_match() preserves all 4 unlocked weapons")
+
+	var target: Node3D = crimson_bots[0]
+	if pc != null:
+		pc.set_process(false)
+	human_player.global_position = Vector3(-4.0, 0.0, 4.0)
+	target.global_position = Vector3(4.0, 0.0, 4.0)
+	target.velocity = Vector3.ZERO
+	target.set("_knockback_vel", Vector3.ZERO)
+	target.set("spawn_protection_remaining", 0.0)
+	target.set("hp", 100.0)
+	human_player.set("spawn_protection_remaining", 0.0)
+	projectile_pool.call("clear_all_projectiles")
+	await _step_frames(2, 1)
+	human_player.set("_fire_cooldown", 0.0)
+	human_player.call("set_aim_direction", Vector3.RIGHT)
+	human_player.call("try_fire")
+	await _step_frames(20, 1)
+	var hp_after_1: float = float(target.get("hp"))
+	target.global_position = Vector3(4.0, 0.0, 4.0)
+	target.velocity = Vector3.ZERO
+	target.set("_knockback_vel", Vector3.ZERO)
+	human_player.call("set_aim_direction", Vector3.RIGHT)
+	human_player.set("_fire_cooldown", 0.0)
+	human_player.call("try_fire")
+	await _step_frames(20, 1)
+	var hp_after_2: float = float(target.get("hp"))
+	var alive_after_2: bool = bool(target.get("is_alive"))
+	if pc != null:
+		pc.set_process(true)
+	_assert(hp_after_1 <= 46.0 and hp_after_1 >= 44.0 and not alive_after_2, "Railgun hits deal ~55 dmg and tag out full-HP enemy in 2 shots (hp1=%.1f, hp2=%.1f, alive2=%s)" % [hp_after_1, hp_after_2, str(alive_after_2)])
+
+	# 3. Clean up Arsenal modal check
+	if hud_controller.has_method("open_arsenal") and hud_controller.has_method("close_arsenal"):
+		hud_controller.call("open_arsenal")
+		var opened := bool(hud_controller.call("is_arsenal_open"))
+		hud_controller.call("close_arsenal")
+		var closed := not bool(hud_controller.call("is_arsenal_open"))
+		_assert(opened and closed, "HUD Arsenal modal opens and closes cleanly")
 
 
 func _finish() -> void:

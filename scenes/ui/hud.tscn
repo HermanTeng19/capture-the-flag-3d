@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1_hud"]
 [ext_resource type="PackedScene" path="res://scenes/ui/minimap.tscn" id="2_minimap"]
@@ -204,6 +204,54 @@ content_margin_bottom = 24.0
 shadow_color = Color(0, 0, 0, 0.55)
 shadow_size = 18
 
+[sub_resource type="StyleBoxFlat" id="StyleBox_arsenal_btn"]
+bg_color = Color(0.09, 0.14, 0.22, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.22, 0.74, 0.97, 0.65)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 9.0
+content_margin_top = 2.0
+content_margin_right = 9.0
+content_margin_bottom = 2.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_arsenal_btn_hover"]
+bg_color = Color(0.12, 0.26, 0.40, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.13, 0.83, 0.93, 0.95)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 9.0
+content_margin_top = 2.0
+content_margin_right = 9.0
+content_margin_bottom = 2.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_unlock_banner"]
+bg_color = Color(0.22, 0.15, 0.02, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.83, 0.12, 0.95)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 14.0
+content_margin_top = 5.0
+content_margin_right = 14.0
+content_margin_bottom = 5.0
+
 [node name="HUD" type="CanvasLayer"]
 layer = 10
 script = ExtResource("1_hud")
@@ -394,7 +442,7 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = -222.0
+offset_top = -252.0
 offset_right = 460.0
 offset_bottom = -14.0
 grow_vertical = 0
@@ -571,6 +619,41 @@ theme_override_font_sizes/font_size = 15
 text = "24 / 24"
 horizontal_alignment = 2
 
+[node name="WeaponDivider" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 0.1)
+
+[node name="WeaponRow" type="HBoxContainer" parent="Root/BottomLeft/StatusCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="WeaponDot" type="ColorRect" parent="Root/BottomLeft/StatusCard/VBox/WeaponRow"]
+custom_minimum_size = Vector2(8, 8)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+color = Color(0.22, 0.74, 0.97, 1)
+
+[node name="WeaponBadgeLabel" type="Label" parent="Root/BottomLeft/StatusCard/VBox/WeaponRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.22, 0.74, 0.97, 1)
+theme_override_font_sizes/font_size = 11
+text = "T1 CARBINE"
+
+[node name="ArsenalButton" type="Button" parent="Root/BottomLeft/StatusCard/VBox/WeaponRow"]
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.9, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBox_arsenal_btn")
+theme_override_styles/hover = SubResource("StyleBox_arsenal_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_arsenal_btn_hover")
+text = "ARSENAL"
+
 [node name="KeybindPill" type="PanelContainer" parent="Root/BottomLeft"]
 layout_mode = 2
 size_flags_horizontal = 0
@@ -592,7 +675,7 @@ text = "WASD Move • ↑↓←→ Aim+Fire • J/Enter/LMB Fire • Q/E Turn"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.80, 0.88, 0.96, 0.88)
 theme_override_font_sizes/font_size = 10
-text = "Tab/L Auto-Aim • Shift/Space/K Dash • R/U Reload"
+text = "1-4 Weapons • Tab/L Auto-Aim • Shift/Space/K Dash • R/U Reload"
 
 [node name="RespawnBanner" type="PanelContainer" parent="Root"]
 visible = false
@@ -652,6 +735,73 @@ color = Color(1, 0.42, 0.25, 1)
 visible = false
 layout_mode = 1
 
+[node name="ArsenalOverlay" type="ColorRect" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.035, 0.06, 0.70)
+
+[node name="ArsenalCard" type="PanelContainer" parent="Root/ArsenalOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -380.0
+offset_top = -155.0
+offset_right = 380.0
+offset_bottom = 155.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBox_endcard")
+
+[node name="VBox" type="VBoxContainer" parent="Root/ArsenalOverlay/ArsenalCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="HeaderRow" type="HBoxContainer" parent="Root/ArsenalOverlay/ArsenalCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="ArsenalTitle" type="Label" parent="Root/ArsenalOverlay/ArsenalCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
+theme_override_font_sizes/font_size = 24
+text = "ARSENAL"
+
+[node name="ArsenalWinsLabel" type="Label" parent="Root/ArsenalOverlay/ArsenalCard/VBox/HeaderRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.84, 0.25, 1)
+theme_override_font_sizes/font_size = 13
+text = "WINS: 0"
+
+[node name="ArsenalGrid" type="GridContainer" parent="Root/ArsenalOverlay/ArsenalCard/VBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 4
+
+[node name="CloseArsenalButton" type="Button" parent="Root/ArsenalOverlay/ArsenalCard/VBox"]
+custom_minimum_size = Vector2(160, 42)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBox_arsenal_btn")
+theme_override_styles/hover = SubResource("StyleBox_arsenal_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBox_arsenal_btn_hover")
+text = "CLOSE"
+
 [node name="MatchEndOverlay" type="ColorRect" parent="Root"]
 visible = false
 layout_mode = 1
@@ -660,7 +810,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.035, 0.06, 0.62)
+color = Color(0.02, 0.035, 0.06, 0.68)
 
 [node name="EndCard" type="PanelContainer" parent="Root/MatchEndOverlay"]
 layout_mode = 1
@@ -669,23 +819,23 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -210.0
-offset_top = -124.0
-offset_right = 210.0
-offset_bottom = 124.0
+offset_left = -386.0
+offset_top = -205.0
+offset_right = 386.0
+offset_bottom = 205.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBox_endcard")
 
 [node name="VBox" type="VBoxContainer" parent="Root/MatchEndOverlay/EndCard"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="EndTitle" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.13, 0.83, 0.93, 1)
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 38
 text = "VICTORY!"
 horizontal_alignment = 1
 
@@ -695,15 +845,50 @@ layout_mode = 2
 size_flags_horizontal = 4
 color = Color(0.08, 0.49, 0.98, 1)
 
-[node name="FinalScore" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox"]
+[node name="ScoreWinsRow" type="HBoxContainer" parent="Root/MatchEndOverlay/EndCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="FinalScore" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox/ScoreWinsRow"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.97, 1, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 19
 text = "AZURE  3  —  1  CRIMSON"
 horizontal_alignment = 1
 
+[node name="WinsBadge" type="PanelContainer" parent="Root/MatchEndOverlay/EndCard/VBox/ScoreWinsRow"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBox_mode_badge")
+
+[node name="EndWinsLabel" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox/ScoreWinsRow/WinsBadge"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.84, 0.25, 1)
+theme_override_font_sizes/font_size = 12
+text = "WINS: 0"
+
+[node name="UnlockBanner" type="PanelContainer" parent="Root/MatchEndOverlay/EndCard/VBox"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_styles/panel = SubResource("StyleBox_unlock_banner")
+
+[node name="UnlockLabel" type="Label" parent="Root/MatchEndOverlay/EndCard/VBox/UnlockBanner"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.38, 1)
+theme_override_font_sizes/font_size = 13
+text = "★ NEW WEAPON UNLOCKED! ★"
+horizontal_alignment = 1
+
+[node name="WeaponGrid" type="GridContainer" parent="Root/MatchEndOverlay/EndCard/VBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 4
+
 [node name="PlayAgainButton" type="Button" parent="Root/MatchEndOverlay/EndCard/VBox"]
-custom_minimum_size = Vector2(220, 52)
+custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_colors/font_color = Color(1, 1, 1, 1)

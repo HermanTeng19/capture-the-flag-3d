@@ -11,6 +11,7 @@ signal dash_cooldown_changed(ready_ratio: float)
 signal fired_shot(muzzle_pos: Vector3, aim_dir: Vector3)
 signal tagged_out(attacker: Node3D)
 signal star_shield_updated(active: bool, remaining_sec: float)
+signal weapon_changed(weapon_id: String, weapon_cfg: Dictionary)
 
 @export var team: int = GameConstants.Team.AZURE
 @export var is_human: bool = false
@@ -18,6 +19,8 @@ signal star_shield_updated(active: bool, remaining_sec: float)
 
 var hp: float = GameConstants.MAX_HP
 var max_hp: float = GameConstants.MAX_HP
+var weapon_id: String = "starter_carbine"
+var weapon_cfg: Dictionary = {}
 var ammo: int = GameConstants.MAX_AMMO
 var max_ammo: int = GameConstants.MAX_AMMO
 var is_reloading: bool = false
@@ -97,7 +100,25 @@ func setup_unit(
 	_build_team_indicator_ring()
 
 	_aim_dir = Vector3.RIGHT if team == GameConstants.Team.AZURE else Vector3.LEFT
+	weapon_cfg = GameConstants.get_weapon_config(weapon_id)
+	equip_weapon(weapon_id)
 	reset_for_match(spawn_position)
+
+
+func equip_weapon(p_weapon_id: String) -> void:
+	if GameConstants.WEAPONS.has(p_weapon_id):
+		weapon_id = p_weapon_id
+	else:
+		weapon_id = "starter_carbine"
+	weapon_cfg = GameConstants.get_weapon_config(weapon_id)
+	max_ammo = int(weapon_cfg.get("max_ammo", GameConstants.MAX_AMMO))
+	ammo = max_ammo
+	is_reloading = false
+	_reload_timer = 0.0
+	if animator != null:
+		animator.equip_weapon_model(str(weapon_cfg.get("model_path", "")))
+	weapon_changed.emit(weapon_id, weapon_cfg)
+	ammo_changed.emit(ammo, max_ammo, is_reloading)
 
 
 func get_flag_mount_point() -> Node3D:
@@ -211,7 +232,7 @@ func try_reload() -> bool:
 	if not is_alive or is_reloading or ammo >= max_ammo:
 		return false
 	is_reloading = true
-	_reload_timer = GameConstants.RELOAD_DURATION
+	_reload_timer = float(weapon_cfg.get("reload_duration", GameConstants.RELOAD_DURATION))
 	AudioManager.play_reload(global_position)
 	ammo_changed.emit(ammo, max_ammo, true)
 	return true
@@ -224,22 +245,58 @@ func try_fire() -> bool:
 		try_reload()
 		return false
 
-	ammo -= 1
-	_fire_cooldown = GameConstants.FIRE_INTERVAL
+	if weapon_cfg.is_empty():
+		weapon_cfg = GameConstants.get_weapon_config(weapon_id)
 
-	var spread_deg := GameConstants.PLAYER_SPREAD_DEG if is_human else GameConstants.AI_SPREAD_DEG
-	var yaw_offset := deg_to_rad(_rng.randf_range(-spread_deg, spread_deg))
-	var shot_dir := _aim_dir.rotated(Vector3.UP, yaw_offset).normalized()
+	ammo -= 1
+	_fire_cooldown = float(weapon_cfg.get("fire_interval", GameConstants.FIRE_INTERVAL))
+
+	var pellets := maxi(1, int(weapon_cfg.get("pellets", 1)))
+	var damage := float(weapon_cfg.get("damage", GameConstants.PAINTBALL_DAMAGE))
+	var proj_speed := float(weapon_cfg.get("projectile_speed", GameConstants.PAINTBALL_SPEED))
+	var max_range := float(weapon_cfg.get("max_range", GameConstants.PAINTBALL_MAX_RANGE))
+	var proj_scale := float(weapon_cfg.get("projectile_scale", 1.0))
+	var splat_scale := float(weapon_cfg.get("splatter_scale", 1.0))
+	var recoil_strength := float(weapon_cfg.get("recoil_strength", 1.0))
+	var sfx_profile: StringName = weapon_cfg.get("sfx_profile", &"carbine")
+
+	var base_spread := float(weapon_cfg.get("spread_deg", GameConstants.PLAYER_SPREAD_DEG))
+	var spread_deg := base_spread if is_human else maxf(base_spread, GameConstants.AI_SPREAD_DEG)
+
 	var muzzle_pos := get_muzzle_position()
 	muzzle_pos.y = clampf(muzzle_pos.y, 0.85, 1.35)
 
-	if projectile_pool != null and projectile_pool.has_method("fire_paintball"):
-		projectile_pool.fire_paintball(muzzle_pos, shot_dir, team, self)
+	var center_dir := _aim_dir
+	for p in pellets:
+		var yaw_deg := 0.0
+		if pellets > 1:
+			var t := float(p) / float(pellets - 1) - 0.5
+			yaw_deg = t * spread_deg + _rng.randf_range(-0.6, 0.6)
+		else:
+			yaw_deg = _rng.randf_range(-spread_deg, spread_deg)
+		var shot_dir := _aim_dir.rotated(Vector3.UP, deg_to_rad(yaw_deg)).normalized()
+		if p == 0:
+			center_dir = shot_dir
+
+		var opts := {
+			"damage": damage,
+			"speed": proj_speed,
+			"max_range": max_range,
+			"projectile_scale": proj_scale,
+			"splatter_scale": splat_scale,
+			"trail_scale": 2.4 if proj_speed >= 60.0 else 1.0,
+			"muzzle_flash": (p == 0),
+		}
+		if projectile_pool != null and projectile_pool.has_method("fire_paintball"):
+			projectile_pool.call("fire_paintball", muzzle_pos, shot_dir, team, self, opts)
 
 	if animator != null:
-		animator.trigger_recoil(1.0)
-	AudioManager.play_paintball_shot(muzzle_pos)
-	fired_shot.emit(muzzle_pos, shot_dir)
+		animator.trigger_recoil(recoil_strength)
+	if AudioManager.has_method("play_weapon_shot"):
+		AudioManager.call("play_weapon_shot", muzzle_pos, sfx_profile)
+	else:
+		AudioManager.play_paintball_shot(muzzle_pos)
+	fired_shot.emit(muzzle_pos, center_dir)
 	ammo_changed.emit(ammo, max_ammo, is_reloading)
 
 	if ammo <= 0:
@@ -378,7 +435,9 @@ func _physics_process(delta: float) -> void:
 		if _dash_timer <= 0.0:
 			is_dashing = false
 	else:
-		var speed_mult := GameConstants.SUPER_STAR_SPEED_MULT if star_shield_remaining > 0.0 else 1.0
+		var star_mult := GameConstants.SUPER_STAR_SPEED_MULT if star_shield_remaining > 0.0 else 1.0
+		var weapon_mult := float(weapon_cfg.get("move_speed_mult", 1.0))
+		var speed_mult := star_mult * weapon_mult
 		var target_vel := _move_input * GameConstants.MOVE_SPEED * speed_mult
 		horiz_vel = horiz_vel.move_toward(target_vel, GameConstants.MOVE_ACCEL * speed_mult * delta)
 

@@ -23,6 +23,11 @@ const SFX_UI_CLICK := &"ui_click"
 const SFX_HEAL_PICKUP := &"heal_pickup"
 const SFX_STAR_SPAWN := &"star_spawn"
 const SFX_STAR_PICKUP := &"star_pickup"
+const SFX_SHOT_SMG := &"shot_smg"
+const SFX_SHOT_SHOTGUN := &"shot_shotgun"
+const SFX_SHOT_RAILGUN := &"shot_railgun"
+const SFX_WEAPON_UNLOCK := &"weapon_unlock"
+const SFX_WEAPON_LOCKED := &"weapon_locked"
 
 var _streams: Dictionary = {}
 var _players_3d: Array[AudioStreamPlayer3D] = []
@@ -140,6 +145,26 @@ func play_star_pickup() -> void:
 	_play_2d(SFX_STAR_PICKUP, 0.5, 1.0)
 
 
+func play_weapon_shot(world_pos: Vector3, profile: StringName = &"carbine") -> void:
+	match profile:
+		&"smg":
+			_play_3d(SFX_SHOT_SMG, world_pos, -2.5, 1.0 + _rng.randf_range(-0.06, 0.08))
+		&"shotgun":
+			_play_3d(SFX_SHOT_SHOTGUN, world_pos, 0.5, 1.0 + _rng.randf_range(-0.05, 0.05))
+		&"railgun":
+			_play_3d(SFX_SHOT_RAILGUN, world_pos, 0.8, 1.0 + _rng.randf_range(-0.03, 0.04))
+		_:
+			_play_3d(SFX_PAINTBALL_SHOT, world_pos, -2.0, 1.0 + _rng.randf_range(-0.08, 0.08))
+
+
+func play_weapon_unlock() -> void:
+	_play_2d(SFX_WEAPON_UNLOCK, 0.8, 1.0)
+
+
+func play_weapon_locked() -> void:
+	_play_2d(SFX_WEAPON_LOCKED, -4.0, 1.0)
+
+
 func set_muted(muted: bool) -> void:
 	_muted = muted
 
@@ -234,6 +259,11 @@ func _synthesize_default_streams() -> void:
 	_streams[SFX_HEAL_PICKUP] = build_wav_16bit_mono(_gen_heal_chime())
 	_streams[SFX_STAR_SPAWN] = build_wav_16bit_mono(_gen_star_twinkle())
 	_streams[SFX_STAR_PICKUP] = build_wav_16bit_mono(_gen_star_power_jingle())
+	_streams[SFX_SHOT_SMG] = build_wav_16bit_mono(_gen_smg_pop(0.062))
+	_streams[SFX_SHOT_SHOTGUN] = build_wav_16bit_mono(_gen_shotgun_blast(0.185))
+	_streams[SFX_SHOT_RAILGUN] = build_wav_16bit_mono(_gen_railgun_crack(0.24))
+	_streams[SFX_WEAPON_UNLOCK] = build_wav_16bit_mono(_gen_weapon_unlock_fanfare())
+	_streams[SFX_WEAPON_LOCKED] = build_wav_16bit_mono(_gen_locked_click())
 
 
 func _gen_pneumatic_pop(duration: float) -> PackedFloat32Array:
@@ -499,4 +529,115 @@ func _gen_star_power_jingle() -> PackedFloat32Array:
 			var sq := signf(sin(phase)) * 0.22
 			var wave := sin(phase) * 0.56 + sin(phase * 2.0) * 0.24 + sq
 			out[out_idx] = clampf(out[out_idx] + wave * env * 0.46, -1.0, 1.0)
+	return out
+
+
+func _gen_smg_pop(duration: float) -> PackedFloat32Array:
+	# Silky crisp rapid-fire pneumatic pop (tight transient, zero harsh ear fatigue at 14/s)
+	var n := int(SAMPLE_RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := clampf(t / duration, 0.0, 1.0)
+		var env := exp(-t * 74.0) * minf(t * 2200.0, 1.0)
+		var freq := lerpf(620.0, 190.0, pow(u, 0.48))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var snap := sin(phase) * 0.68 + sin(phase * 2.0) * 0.14
+		var raw := _rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, raw, lerpf(0.48, 0.18, u))
+		var puff := (raw - lp) * exp(-t * 195.0) * 0.36
+		out[i] = clampf((snap + puff) * env * 0.66, -1.0, 1.0)
+	return out
+
+
+func _gen_shotgun_blast(duration: float) -> PackedFloat32Array:
+	# Deep chesty thumping 5-pellet splash cannon blast + crisp scatter tail
+	var n := int(SAMPLE_RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase_sub := 0.0
+	var phase_mid := 0.0
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := clampf(t / duration, 0.0, 1.0)
+		var env := exp(-t * 18.5) * minf(t * 1900.0, 1.0)
+		var f_sub := lerpf(165.0, 42.0, pow(u, 0.42))
+		var f_mid := lerpf(310.0, 88.0, pow(u, 0.55))
+		phase_sub += TAU * f_sub / float(SAMPLE_RATE)
+		phase_mid += TAU * f_mid / float(SAMPLE_RATE)
+		var thump := tanh(sin(phase_sub) * 1.45 + sin(phase_mid) * 0.48) * 0.72
+		var raw := _rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, raw, lerpf(0.52, 0.08, u))
+		var scatter := (lp * 0.92 + (raw - lp) * 0.62) * exp(-t * 14.5)
+		out[i] = clampf((thump + scatter * 0.76) * env * 0.92, -1.0, 1.0)
+	return out
+
+
+func _gen_railgun_crack(duration: float) -> PackedFloat32Array:
+	# Electric high-voltage rail crack + taut sci-fi descending sweep + sub-bass punch
+	var n := int(SAMPLE_RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase_hi := 0.0
+	var phase_mid := 0.0
+	var phase_sub := 0.0
+	for i in n:
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := clampf(t / duration, 0.0, 1.0)
+		var f_hi := lerpf(3200.0, 240.0, pow(u, 0.34))
+		var f_mid := lerpf(980.0, 150.0, pow(u, 0.48))
+		var f_sub := lerpf(210.0, 48.0, pow(u, 0.52))
+		phase_hi += TAU * f_hi / float(SAMPLE_RATE)
+		phase_mid += TAU * f_mid / float(SAMPLE_RATE)
+		phase_sub += TAU * f_sub / float(SAMPLE_RATE)
+		var env_hi := exp(-t * 22.0) * minf(t * 2800.0, 1.0)
+		var env_mid := exp(-t * 16.0) * minf(t * 2200.0, 1.0)
+		var env_sub := exp(-t * 12.0) * minf(t * 2000.0, 1.0)
+		var crack := (sin(phase_hi) * 0.46 + signf(sin(phase_hi * 0.5)) * 0.20) * env_hi
+		var ring := sin(phase_mid) * 0.34 * env_mid
+		var sub := sin(phase_sub) * 0.68 * env_sub
+		var arc := _rng.randf_range(-1.0, 1.0) * exp(-t * 78.0) * 0.54
+		out[i] = clampf(tanh((crack + ring + sub + arc) * 1.28) * 0.88, -1.0, 1.0)
+	return out
+
+
+func _gen_weapon_unlock_fanfare() -> PackedFloat32Array:
+	# Gleaming ascending multi-note reward fanfare
+	var notes := [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+	var step_s := 0.078
+	var total_n := int(SAMPLE_RATE * 0.96)
+	var out := PackedFloat32Array()
+	out.resize(total_n)
+	var step_n := int(SAMPLE_RATE * step_s)
+	for idx in notes.size():
+		var freq := float(notes[idx])
+		var start := idx * step_n
+		var is_last := idx == notes.size() - 1
+		var dur_n := int(SAMPLE_RATE * (0.48 if is_last else 0.24))
+		var phase := 0.0
+		for j in dur_n:
+			var out_idx := start + j
+			if out_idx >= total_n:
+				break
+			var t := float(j) / float(SAMPLE_RATE)
+			phase += TAU * freq / float(SAMPLE_RATE)
+			var env := exp(-t * (4.2 if is_last else 8.8)) * minf(t * 420.0, 1.0)
+			var wave := sin(phase) * 0.58 + sin(phase * 2.0) * 0.26 + sin(phase * 3.0) * 0.12
+			out[out_idx] = clampf(out[out_idx] + wave * env * 0.48, -1.0, 1.0)
+	return out
+
+
+func _gen_locked_click() -> PackedFloat32Array:
+	var n := int(SAMPLE_RATE * 0.14)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / float(SAMPLE_RATE)
+		var c1 := exp(-absf(t - 0.02) * 200.0) * sin(TAU * 280.0 * t)
+		var c2 := exp(-absf(t - 0.085) * 190.0) * sin(TAU * 210.0 * t)
+		out[i] = clampf((c1 * 0.55 + c2 * 0.65) * 0.55, -1.0, 1.0)
 	return out

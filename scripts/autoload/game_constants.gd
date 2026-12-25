@@ -67,6 +67,113 @@ const AI_SPREAD_DEG := 2.8
 const AI_LEAD_WEIGHT := 0.65
 
 # ---------------------------------------------------------------------------
+# 4-Tier Weapon Progression Catalog
+# ---------------------------------------------------------------------------
+const WEAPON_UNLOCKS_ENFORCED := true
+
+const WEAPON_ORDER: PackedStringArray = [
+	"starter_carbine",
+	"rapid_smg",
+	"scatter_shotgun",
+	"rail_sniper",
+]
+
+const WEAPONS: Dictionary = {
+	"starter_carbine": {
+		"tier": 1,
+		"name": "Standard Marker",
+		"short_name": "T1 CARBINE",
+		"unlock_wins": 0,
+		"model_path": "res://assets/models/weapon_t1_carbine.glb",
+		"damage": 22.0,
+		"pellets": 1,
+		"fire_interval": 0.13,
+		"projectile_speed": 38.0,
+		"max_range": 52.0,
+		"spread_deg": 2.0,
+		"max_ammo": 24,
+		"reload_duration": 1.35,
+		"projectile_scale": 1.0,
+		"splatter_scale": 1.0,
+		"recoil_strength": 1.0,
+		"camera_shake": 0.075,
+		"move_speed_mult": 1.0,
+		"sfx_profile": &"carbine",
+		"accent_color": Color("#38BDF8"),
+		"stat_summary": "Balanced · 22 DMG · 24 Mag",
+	},
+	"rapid_smg": {
+		"tier": 2,
+		"name": "Cyclone SMG",
+		"short_name": "T2 CYCLONE",
+		"unlock_wins": 1,
+		"model_path": "res://assets/models/weapon_t2_smg.glb",
+		"damage": 17.0,
+		"pellets": 1,
+		"fire_interval": 0.072,
+		"projectile_speed": 42.0,
+		"max_range": 48.0,
+		"spread_deg": 3.4,
+		"max_ammo": 36,
+		"reload_duration": 1.10,
+		"projectile_scale": 0.85,
+		"splatter_scale": 0.85,
+		"recoil_strength": 0.65,
+		"camera_shake": 0.048,
+		"move_speed_mult": 1.06,
+		"sfx_profile": &"smg",
+		"accent_color": Color("#22D3EE"),
+		"stat_summary": "14/s Rapid · +6% Spd · 36 Mag",
+	},
+	"scatter_shotgun": {
+		"tier": 3,
+		"name": "Splash Shotgun",
+		"short_name": "T3 SHOTGUN",
+		"unlock_wins": 2,
+		"model_path": "res://assets/models/weapon_t3_shotgun.glb",
+		"damage": 14.0,
+		"pellets": 5,
+		"fire_interval": 0.38,
+		"projectile_speed": 34.0,
+		"max_range": 34.0,
+		"spread_deg": 15.0,
+		"max_ammo": 10,
+		"reload_duration": 1.45,
+		"projectile_scale": 1.15,
+		"splatter_scale": 1.35,
+		"recoil_strength": 1.60,
+		"camera_shake": 0.155,
+		"move_speed_mult": 0.99,
+		"sfx_profile": &"shotgun",
+		"accent_color": Color("#FACC15"),
+		"stat_summary": "5-Shot Fan · 70 Burst · Mega Splats",
+	},
+	"rail_sniper": {
+		"tier": 4,
+		"name": "Apex Railgun",
+		"short_name": "T4 RAILGUN",
+		"unlock_wins": 3,
+		"model_path": "res://assets/models/weapon_t4_railgun.glb",
+		"damage": 55.0,
+		"pellets": 1,
+		"fire_interval": 0.38,
+		"projectile_speed": 72.0,
+		"max_range": 68.0,
+		"spread_deg": 0.3,
+		"max_ammo": 10,
+		"reload_duration": 1.35,
+		"projectile_scale": 1.55,
+		"splatter_scale": 1.50,
+		"recoil_strength": 1.75,
+		"camera_shake": 0.175,
+		"move_speed_mult": 0.97,
+		"sfx_profile": &"railgun",
+		"accent_color": Color("#F472B6"),
+		"stat_summary": "72m/s Rail · 55 DMG · 2-Shot KO",
+	},
+}
+
+# ---------------------------------------------------------------------------
 # Paint Splatter Decal Pool Constants
 # Decal local +Y is aligned with hit_normal; size.y is kept shallow (~0.35m)
 # so paint splatters never bleed through the backside of thin bunkers/props.
@@ -167,6 +274,12 @@ func is_mobile_platform() -> bool:
 
 func is_touch_preview_requested() -> bool:
 	return "--touch-preview" in OS.get_cmdline_user_args()
+
+
+func get_weapon_config(weapon_id: String) -> Dictionary:
+	if WEAPONS.has(weapon_id):
+		return WEAPONS[weapon_id]
+	return WEAPONS["starter_carbine"]
 
 
 func get_team_name(team: int) -> String:

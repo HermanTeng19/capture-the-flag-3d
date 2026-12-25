@@ -3,7 +3,7 @@ extends Node3D
 ## Object pool for PaintballProjectile instances and pooled paint burst / muzzle flash VFX.
 
 const INITIAL_PROJECTILE_POOL := 64
-const MAX_PROJECTILE_POOL := 128
+const MAX_PROJECTILE_POOL := 160
 const BURST_POOL_SIZE := 24
 const MUZZLE_POOL_SIZE := 20
 
@@ -44,7 +44,7 @@ func setup(p_splatter_pool: PaintSplatterPool) -> void:
 			proj.setup_refs(self, _splatter_pool)
 
 
-func fire_paintball(muzzle_pos: Vector3, direction: Vector3, team: int, shooter: Node3D) -> void:
+func fire_paintball(muzzle_pos: Vector3, direction: Vector3, team: int, shooter: Node3D, opts: Dictionary = {}) -> void:
 	if _all_projectiles.is_empty():
 		_load_scenes()
 		_ensure_containers()
@@ -62,8 +62,9 @@ func fire_paintball(muzzle_pos: Vector3, direction: Vector3, team: int, shooter:
 
 	if proj != null:
 		proj.setup_refs(self, _splatter_pool)
-		proj.launch(muzzle_pos, direction, team, shooter)
-	spawn_muzzle_flash(muzzle_pos, direction, team)
+		proj.launch(muzzle_pos, direction, team, shooter, opts)
+	if bool(opts.get("muzzle_flash", true)):
+		spawn_muzzle_flash(muzzle_pos, direction, team)
 
 
 func spawn_paint_burst(world_pos: Vector3, normal: Vector3, team: int, is_tag_out: bool = false) -> void:
